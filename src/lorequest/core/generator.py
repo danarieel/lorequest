@@ -67,11 +67,43 @@ class GenerationCancelled(GenerationError):
     """The user cancelled the generation."""
 
 
+# People type the topic as a request ("create me a quest about ..."). Words like "pack" or "quest" then confuse small
+# models, which put a literal bag/quest object into the story. These patterns cut the request prefix off.
+_REQUEST_RU = re.compile(
+    r"^(?:пожалуйста[\s,]*)?(?:создай|сделай|придумай|сгенерируй|напиши|нужен|нужна|хочу)(?:\s+мне)?(?:\s+пожалуйста)?"
+    r"(?:\s+(?:квест|пак|историю|игру|сюжет|сценарий))*(?:\s+(?:про|о|об|на\s+тему|по\s+теме|в\s+стиле))?\s+", re.I)
+_REQUEST_EN = re.compile(
+    r"^(?:please\s+)?(?:create|make|generate|write|design|i\s+want|give\s+me)(?:\s+me)?(?:\s+(?:a|an|the))?"
+    r"(?:\s+(?:quest|pack|story|game|adventure))*(?:\s+(?:about|on|with|set\s+in|in\s+the\s+style\s+of))?\s+", re.I)
+
+
+def extract_theme(raw: str) -> str:
+    """'создай мне пак про шахту и скелетов' -> 'шахту и скелетов' (the THEME without the request wording)."""
+    text = re.sub(r"\s+", " ", raw or "").strip()
+    for rx in (_REQUEST_RU, _REQUEST_EN):
+        m = rx.match(text)
+        if m and len(text) - m.end() >= 3:
+            text = text[m.end():]
+    text = text.strip(" .!")
+    if not text or text.lower() in _PRODUCT_WORDS:  # only the request wording was there: keep what the user typed
+        return (raw or "").strip()
+    return text
+
+
+_PRODUCT_WORDS = {"квест", "пак", "историю", "игру", "сюжет", "сценарий", "quest", "pack", "story", "game", "adventure"}
+
+
 @dataclass
 class GenRequest:
-    topic: str     # what the quest is about, as the user typed it
-    scenes: int    # number of locations
-    hero: str      # how the narrator addresses the player
+    topic: str                 # what the quest is about, as the user typed it
+    scenes: int                # number of locations
+    hero: str                  # how the narrator addresses the player
+    tone: str | None = None    # optional genre/mood in English ("horror", "mystery", ...)
+    careful: bool = True       # True: plan -> write -> review (slow, better); False: write only (fast)
+
+    @property
+    def theme(self) -> str:
+        return extract_theme(self.topic)
 
     @property
     def language(self) -> str:
@@ -90,7 +122,7 @@ LANG: dict[str, dict] = {
         "persona": ("You are <<NARRATOR>>, the narrator of an interactive text quest titled \"<<TITLE>>\". Your voice: {voice}\n"
                     "You call the player \"<<HERO>>\". Reply in English, in 1-3 short sentences. "
                     "Comment on the player's chosen action: praise it, doubt it, or warn about it. "
-                    "Do NOT invent named characters or places that are not part of the story. "
+                    "Use only these names for characters, places and objects: <<CAST>>. Do NOT invent other named characters or places. "
                     "Never mention being an AI or a language model."),
         "choice_fmt": "Player's choice: \"{choice}\"",
         "comment": ("CONTEXT: {context}\nPlayer's choice: \"{choice}\"\nINSTRUCTION: {instruction}\n"
@@ -141,7 +173,7 @@ LANG: dict[str, dict] = {
         "persona": ("Ты — <<NARRATOR>>, рассказчик интерактивного текстового квеста «<<TITLE>>». Твой стиль речи: {voice}\n"
                     "Игрока ты называешь «<<HERO>>». Отвечай по-русски, 1-3 короткими предложениями. "
                     "Комментируй выбранное игроком действие: хвали, сомневайся или предупреждай. "
-                    "НЕ выдумывай именованных персонажей и мест, которых нет в истории. "
+                    "Используй только эти имена персонажей, мест и предметов: <<CAST>>. НЕ выдумывай других именованных персонажей и мест. "
                     "Никогда не упоминай, что ты ИИ или языковая модель."),
         "choice_fmt": "Выбор игрока: «{choice}»",
         "comment": ("КОНТЕКСТ: {context}\nВыбор игрока: «{choice}»\nИНСТРУКЦИЯ: {instruction}\n"
@@ -201,13 +233,14 @@ def frame_schema(n: int) -> dict:
     return {
         "type": "object",
         "properties": {
-            "title": _str(), "narrator_name": _str(), "voice": _str(),
+            "title": _str(), "narrator_name": _str(), "voice": _str(), "premise": _str(),
+            "cast": {"type": "array", "items": _str(), "minItems": 3, "maxItems": 6},
             "outline": {"type": "array", "items": _str(), "minItems": n, "maxItems": n},
             "fewshot": {"type": "array", "minItems": 2, "maxItems": 3, "items": {
                 "type": "object", "properties": {"choice": _str(), "reply": _str()}, "required": ["choice", "reply"]}},
             "final_text": _str(),
         },
-        "required": ["title", "narrator_name", "voice", "outline", "fewshot", "final_text"],
+        "required": ["title", "narrator_name", "voice", "premise", "cast", "outline", "fewshot", "final_text"],
     }
 
 
@@ -221,30 +254,88 @@ def scene_schema() -> dict:
     return {"type": "object", "properties": props, "required": SCENE_FIELDS}
 
 
+def review_schema() -> dict:
+    return {"type": "object", "properties": {
+        "ok": {"type": "boolean"},
+        "issues": {"type": "array", "items": {"type": "object", "properties": {"scene": {"type": "integer"}, "problem": _str()},
+                                              "required": ["scene", "problem"]}}},
+        "required": ["ok", "issues"]}
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Prompts for the generator itself (always written in English; the OUTPUT language is requested explicitly).
+# Quality comes from the process, not from one clever prompt: brief -> frame -> (plan -> scene)* -> review -> fix.
 # ---------------------------------------------------------------------------------------------------------
 GENERATOR_SYSTEM = (
     "You are a game designer who writes short interactive text quests for a Telegram bot. "
     "You answer with ONE JSON object that matches the requested JSON schema, with no markdown and no commentary. "
-    "All text the player will read must be written in {language}. "
-    "Be concrete and vivid, avoid filler and clichés. "
+    "All text the player will read must be written in {language}, in simple, correct, natural sentences.\n"
+    "Quality rules:\n"
+    "- The user's wish may be phrased as a request (\"make me a quest about ...\"). Treat it only as a description of the THEME. "
+    "Words such as pack, quest, story or game refer to the product being made, never to objects inside the story.\n"
+    "- Strict continuity: every scene begins from the consequence of the previous one and reuses the same cast "
+    "(characters, places, objects). Never add an unrelated new element.\n"
+    "- Every option is a concrete, physically possible action that a reader can picture. "
+    "No word salad, no mixed metaphors, no nonsense actions.\n"
+    "- Concrete images, no filler, no cliches.\n"
     "Never use HTML, markdown, emoji, curly braces or the characters < > in any field."
 )
 
+PLANNER_SYSTEM = (
+    "You are a careful story designer. Think the story through before you write it: check cause and effect, keep every "
+    "scene connected to the previous one, and avoid anything nonsensical. Write in {language}. "
+    "Answer in plain text: no JSON, no markdown headings, no preamble."
+)
 
-def build_frame_messages(req: GenRequest) -> tuple[str, str]:
-    """Prompt for step 1: the 'frame' of the quest (who tells it, how the story goes, how it ends)."""
+STYLE_EXAMPLE = {
+    "en": ('body: "The storm has thrown your boat onto the rocks. Above you stands a lighthouse with its lamp dark, '
+           'and a single window glows halfway up the tower."\n'
+           'options: "Knock on the door of the lighthouse." / "Climb the cliff path toward the glowing window." / '
+           '"Light a signal fire on the rocks."'),
+    "ru": ('body: "Шторм выбросил вашу лодку на скалы. Над вами стоит маяк с погасшей лампой, и лишь одно окно светится '
+           'на полпути к вершине."\n'
+           'options: "Постучать в дверь маяка." / "Подняться по тропе к светящемуся окну." / "Развести сигнальный костёр на камнях."'),
+}
+
+
+def _tone_line(req: GenRequest) -> str:
+    return f"Genre/tone: {req.tone}" if req.tone else "Genre/tone: choose what fits the theme best"
+
+
+def build_brief_messages(req: GenRequest) -> tuple[str, str]:
+    """Step 0 (careful mode): a free-text design brief written after thinking. It anchors everything that follows."""
+    system = PLANNER_SYSTEM.format(language=LANG[req.language]["name"])
+    user = (
+        "A user wants an interactive text quest.\n"
+        f"Their wish (it may be phrased as a request; extract the THEME from it): \"{req.topic}\"\n"
+        f"Theme, cleaned up: {req.theme}\n{_tone_line(req)}\n"
+        f"The player's hero is called \"{req.hero}\". The quest has exactly {req.scenes} scenes.\n\n"
+        "Think carefully, then write a design brief of at most 250 words with:\n"
+        "1. Setting and mood (2 sentences).\n"
+        "2. What the hero wants and what stands in the way.\n"
+        "3. A cast of 3-6 named characters, places or objects that recur (plain, memorable names).\n"
+        f"4. A causal chain of {req.scenes} scenes: for each, what happens and how its outcome forces the next scene. "
+        "The last scene resolves the story."
+    )
+    return system, user
+
+
+def build_frame_messages(req: GenRequest, brief: str = "") -> tuple[str, str]:
+    """Step 1: the 'frame' of the quest (who tells it, how the story goes, how it ends)."""
     system = GENERATOR_SYSTEM.format(language=LANG[req.language]["name"])
     user = (
         f"Design a quest of exactly {req.scenes} scenes.\n"
-        f"Theme: {req.topic}\n"
-        f"The player's hero is called \"{req.hero}\".\n\n"
-        "Return a JSON object with these fields:\n"
+        f"Theme: {req.theme} (the user's own words: \"{req.topic}\")\n{_tone_line(req)}\n"
+        f"The player's hero is called \"{req.hero}\".\n"
+        + (f"\nDesign brief (follow it closely):\n{brief}\n" if brief else "")
+        + "\nReturn a JSON object with these fields:\n"
         "- title: the quest title, 2-6 words\n"
         "- narrator_name: who tells the story (a character name or a role), 1-3 words\n"
         "- voice: 2-3 sentences describing HOW the narrator speaks (tone, habits, what they never do)\n"
-        f"- outline: exactly {req.scenes} one-sentence summaries, one per scene, in order; the last scene must resolve the story\n"
+        "- premise: 2-3 sentences: the setting, what the hero wants, what stands in the way\n"
+        "- cast: 3-6 names of the characters, places and objects that recur in the story\n"
+        f"- outline: exactly {req.scenes} one-sentence summaries, one per scene, in order; each follows from the previous one; "
+        "the last scene must resolve the story\n"
         "- fewshot: 3 short examples of the narrator commenting on a player's action; each has `choice` "
         f"(an action in 3-8 words) and `reply` (1-2 sentences in the narrator's voice that addresses the hero as \"{req.hero}\")\n"
         "- final_text: 2-4 sentences, the ending the player sees after the last scene"
@@ -252,17 +343,42 @@ def build_frame_messages(req: GenRequest) -> tuple[str, str]:
     return system, user
 
 
-def build_scene_messages(req: GenRequest, frame: dict, i: int, prev_body: str | None) -> tuple[str, str]:
-    """Prompt for step 2..n: one scene (location). `i` is 1-based."""
-    system = GENERATOR_SYSTEM.format(language=LANG[req.language]["name"])
+def _story_context(req: GenRequest, frame: dict, i: int, prev_body: str | None) -> str:
     outline = "\n".join(f"{k}. {s}" for k, s in enumerate(frame["outline"], 1))
-    last = i == req.scenes
-    user = (
-        f"Quest: \"{frame['title']}\" (theme: {req.topic}). Hero: \"{req.hero}\". "
+    return (
+        f"Quest: \"{frame['title']}\". Premise: {frame['premise']} Cast: {', '.join(frame['cast'])}. Hero: \"{req.hero}\". "
         f"Narrator: {frame['narrator_name']}; voice: {frame['voice']}\n\n"
         f"Outline of the whole quest:\n{outline}\n\n"
         + (f"The previous scene ended like this: {prev_body}\n\n" if prev_body else "")
-        + f"Now write scene {i} of {req.scenes}: {frame['outline'][i - 1]}\n\n"
+    )
+
+
+def build_scene_plan_messages(req: GenRequest, frame: dict, i: int, prev_body: str | None) -> tuple[str, str]:
+    """Step 2a (careful mode): think about ONE scene in plain text before writing it."""
+    system = PLANNER_SYSTEM.format(language=LANG[req.language]["name"])
+    last = i == req.scenes
+    user = (
+        _story_context(req, frame, i, prev_body)
+        + f"Plan scene {i} of {req.scenes}: {frame['outline'][i - 1]}\n"
+        "Think it through, then write a plan of 3-5 sentences: what the hero faces right now (continuing from the previous scene), "
+        "the three different, concrete, possible options and what each of them leads to"
+        + ("" if last else ", and how the scene ends so that the next one follows") + ". Use only the cast above."
+    )
+    return system, user
+
+
+def build_scene_messages(req: GenRequest, frame: dict, i: int, prev_body: str | None,
+                         plan: str = "", fixes: str = "") -> tuple[str, str]:
+    """Step 2b: the scene itself as JSON. `plan` comes from step 2a; `fixes` are the reviewer's complaints (fix pass)."""
+    system = GENERATOR_SYSTEM.format(language=LANG[req.language]["name"])
+    last = i == req.scenes
+    user = (
+        _story_context(req, frame, i, prev_body)
+        + (f"Your plan for this scene (follow it):\n{plan}\n\n" if plan else "")
+        + (f"A reviewer found problems in an earlier version of this scene. Fix all of them: {fixes}\n\n" if fixes else "")
+        + f"STYLE REFERENCE (a scene from a different story: match its clarity, do not copy its content):\n"
+        f"{STYLE_EXAMPLE[req.language]}\n\n"
+        f"Now write scene {i} of {req.scenes}: {frame['outline'][i - 1]}\n\n"
         "Return a JSON object with these fields:\n"
         "- title: scene title, 2-5 words\n"
         "- body: 2-4 sentences describing the situation the hero is in right now\n"
@@ -278,6 +394,32 @@ def build_scene_messages(req: GenRequest, frame: dict, i: int, prev_body: str | 
            "- bridge_premise: one sentence describing how the NEXT scene begins and where the hero ends up\n")
         + "- image_prompt: ONE sentence in English describing this scene for an image generator (no text in the image)"
     )
+    return system, user
+
+
+def build_review_messages(req: GenRequest, frame: dict, scenes: list[dict]) -> tuple[str, str]:
+    """Step 3 (careful mode): a critical read of the whole quest, as free text after thinking."""
+    system = PLANNER_SYSTEM.format(language=LANG[req.language]["name"])
+    text = "\n\n".join(
+        f"SCENE {i}: {sc['title']}\n{sc['body']}\nQuestion: {sc['question']}\nOptions: " + " | ".join(sc["options"])
+        for i, sc in enumerate(scenes, 1))
+    user = (
+        f"Quest \"{frame['title']}\". Premise: {frame['premise']} Cast: {', '.join(frame['cast'])}.\n\n{text}\n\n"
+        "Review this quest critically. Look for: broken continuity between scenes, contradictions, sentences that make no sense, "
+        "grammar mistakes, names outside the cast, options that are impossible, identical or off-topic. "
+        "List the concrete problems scene by scene (or say that there are none). Do not rewrite the scenes."
+    )
+    return system, user
+
+
+def build_issues_messages(review: str, n: int) -> tuple[str, str]:
+    """Step 3b: turn the free-text review into a machine-readable list."""
+    system = ("You convert a review into JSON. Answer with ONE JSON object that matches the schema, nothing else. "
+              "Never use curly braces or the characters < > inside strings.")
+    user = (f"Review of a quest with {n} scenes:\n{review}\n\n"
+            "Return JSON: `ok` is true if there are NO serious problems; `issues` lists the serious problems, "
+            "each with `scene` (1-based number) and `problem` (a short instruction on what to fix). "
+            "Skip tiny style nitpicks. At most 3 issues.")
     return system, user
 
 
@@ -307,10 +449,14 @@ def _len_error(name: str, value: str, lo: int, hi: int) -> str | None:
 def validate_frame(data: dict, req: GenRequest) -> str | None:
     if not isinstance(data, dict):
         return "the answer must be a JSON object"
-    for field, lo, hi in (("title", 3, 60), ("narrator_name", 2, 40), ("voice", 30, 500), ("final_text", 40, 800)):
+    for field, lo, hi in (("title", 3, 60), ("narrator_name", 2, 40), ("voice", 30, 500), ("premise", 30, 600),
+                          ("final_text", 40, 800)):
         err = _len_error(field, data.get(field), lo, hi)
         if err:
             return err
+    cast = data.get("cast")
+    if not isinstance(cast, list) or not 3 <= len(cast) <= 6 or not all(isinstance(c, str) and 2 <= len(clean(c)) <= 40 for c in cast):
+        return "`cast` must be a list of 3-6 short names (2-40 characters each)"
     outline = data.get("outline")
     if not isinstance(outline, list) or len(outline) != req.scenes or not all(isinstance(s, str) and len(s) > 10 for s in outline):
         return f"`outline` must be a list of exactly {req.scenes} sentences (each at least 10 characters)"
@@ -349,6 +495,16 @@ def validate_scene(data: dict, req: GenRequest, i: int) -> str | None:
     return None
 
 
+def validate_review(data: dict, n: int) -> str | None:
+    if not isinstance(data, dict) or not isinstance(data.get("ok"), bool) or not isinstance(data.get("issues"), list):
+        return "the answer must be an object with a boolean `ok` and a list `issues`"
+    for k, it in enumerate(data["issues"], 1):
+        if not isinstance(it, dict) or not isinstance(it.get("scene"), int) or not 1 <= it["scene"] <= n \
+                or not isinstance(it.get("problem"), str) or len(it["problem"]) < 5:
+            return f"`issues` item {k} needs `scene` (1..{n}) and a `problem` text"
+    return None
+
+
 # ---------------------------------------------------------------------------------------------------------
 # The repair loop: ask -> parse -> validate -> (on error) show the error to the model and ask again.
 # ---------------------------------------------------------------------------------------------------------
@@ -378,6 +534,19 @@ async def ask_json(llm: LLM, system: str, user: str, schema: dict, validate: Cal
                      {"role": "user", "content": f"The validator rejected your JSON: {error}. "
                                                  "Return the corrected JSON object only."}]
     raise GenerationError(f"{what}: the model could not produce a valid result ({last_error})")
+
+
+async def ask_text(llm: LLM, system: str, user: str, what: str, cancelled: Callable[[], bool] = lambda: False,
+                   think: bool = True) -> str:
+    """A free-text pass (plan / review) with the model's thinking on. Returns the answer without any <think> block.
+    An empty answer is not fatal: the pipeline then simply continues without that plan."""
+    if cancelled():
+        raise GenerationCancelled("cancelled")
+    raw = await llm.chat_text(system, [{"role": "user", "content": user}], think=think)
+    if raw is None:
+        raise GenerationError(f"{what}: Ollama did not answer (is it running, and is the model name correct?)")
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
+    return text[:2500]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -416,7 +585,8 @@ def assemble(req: GenRequest, frame: dict, scenes: list[dict], slug: str) -> dic
     L = LANG[req.language]
     title = clean(frame["title"])
     narrator = clean(frame["narrator_name"])
-    tokens = {"HERO": req.hero, "NARRATOR": narrator, "TITLE": title}
+    cast = ", ".join(clean(c) for c in frame["cast"])
+    tokens = {"HERO": req.hero, "NARRATOR": narrator, "TITLE": title, "CAST": cast}
     esc = lambda s: html.escape(clean(s))  # noqa: E731  (text shown to the player is sent as HTML)
 
     locations = []
@@ -442,7 +612,8 @@ def assemble(req: GenRequest, frame: dict, scenes: list[dict], slug: str) -> dic
                for ex in frame["fewshot"]]
     return {
         "meta": {"id": slug, "title": title, "language": req.language,
-                 "description": clean(req.topic), "generated_by": "lorequest /create"},
+                 "description": clean(req.theme), "premise": clean(frame["premise"]),
+                 "cast": [clean(c) for c in frame["cast"]], "generated_by": "lorequest /create"},
         "persona": {
             "speaker_label": narrator,
             "system_prompt": _fill(L["persona"], **tokens).replace("{voice}", clean(frame["voice"])),
@@ -507,35 +678,72 @@ async def generate_pack(llm: LLM, req: GenRequest, out_root: Path, progress: Pro
                         cancelled: Callable[[], bool] = lambda: False) -> Path:
     """Generate a pack for `req` and save it to `out_root/<slug>/pack.yaml`. Returns the folder.
 
-    `progress(stage, i, n)` is awaited before every step so a UI can show it ("scene 2 of 4").
+    Careful mode (default):  brief -> frame -> for every scene [plan -> write] -> review -> fix flagged scenes -> save.
+    Fast mode (careful=False):  frame -> write every scene -> save.
+    `progress(stage, i, n)` is awaited before every step so a UI can show it. Stages:
+    brief | frame | plan | scene | review | fix | save.
     Raises GenerationError (or GenerationCancelled) with a message that is safe to show to the user.
     """
     if not MIN_SCENES <= req.scenes <= MAX_SCENES:
         raise GenerationError(f"the number of scenes must be {MIN_SCENES}-{MAX_SCENES}")
-    note = progress or (lambda *_: _noop())
+    n = req.scenes
 
-    # Step 1: the frame (title, narrator, outline, few-shot, ending)
-    await note("frame", 0, req.scenes)
-    system, user = build_frame_messages(req)
-    frame = await ask_json(llm, system, user, frame_schema(req.scenes), lambda d: validate_frame(d, req),
-                           "story frame", cancelled)
+    async def note(stage: str, i: int = 0):
+        if progress:
+            await progress(stage, i, n)
 
-    # Steps 2..n: one scene per call, each with its own repair loop
+    # Step 0: a free-text design brief after "thinking" (careful mode)
+    brief = ""
+    if req.careful:
+        await note("brief")
+        system, user = build_brief_messages(req)
+        brief = await ask_text(llm, system, user, "design brief", cancelled)
+
+    # Step 1: the frame (title, narrator, premise, cast, outline, few-shot, ending)
+    await note("frame")
+    system, user = build_frame_messages(req, brief)
+    frame = await ask_json(llm, system, user, frame_schema(n), lambda d: validate_frame(d, req), "story frame", cancelled)
+
+    # Steps 2..n+1: one scene at a time: plan it (careful), then write it as validated JSON
     scenes: list[dict] = []
-    for i in range(1, req.scenes + 1):
-        await note("scene", i, req.scenes)
+    plans: list[str] = []
+    for i in range(1, n + 1):
         prev_body = clean(scenes[-1]["body"])[:300] if scenes else None
-        system, user = build_scene_messages(req, frame, i, prev_body)
-        scene = await ask_json(llm, system, user, scene_schema(), lambda d, i=i: validate_scene(d, req, i),
-                               f"scene {i}", cancelled)
-        scenes.append(scene)
+        plan = ""
+        if req.careful:
+            await note("plan", i)
+            system, user = build_scene_plan_messages(req, frame, i, prev_body)
+            plan = await ask_text(llm, system, user, f"plan of scene {i}", cancelled)
+        plans.append(plan)
+        await note("scene", i)
+        system, user = build_scene_messages(req, frame, i, prev_body, plan)
+        scenes.append(await ask_json(llm, system, user, scene_schema(), lambda d, i=i: validate_scene(d, req, i),
+                                     f"scene {i}", cancelled))
+
+    # Review: a critical read of the whole quest; scenes with serious problems are rewritten once (careful mode)
+    if req.careful:
+        await note("review", n)
+        system, user = build_review_messages(req, frame, scenes)
+        review = await ask_text(llm, system, user, "review", cancelled)
+        if review:
+            system, user = build_issues_messages(review, n)
+            verdict = await ask_json(llm, system, user, review_schema(), lambda d: validate_review(d, n), "review summary", cancelled)
+            flagged: dict[int, list[str]] = {}
+            for issue in verdict["issues"]:
+                flagged.setdefault(issue["scene"], []).append(clean(issue["problem"]))
+            for i in sorted(flagged)[:2]:  # at most two rewrites: the time budget is finite
+                await note("fix", i)
+                prev_body = clean(scenes[i - 2]["body"])[:300] if i > 1 else None
+                system, user = build_scene_messages(req, frame, i, prev_body, plans[i - 1], " ".join(flagged[i]))
+                try:
+                    scenes[i - 1] = await ask_json(llm, system, user, scene_schema(), lambda d, i=i: validate_scene(d, req, i),
+                                                   f"fix of scene {i}", cancelled)
+                except GenerationCancelled:
+                    raise
+                except GenerationError as e:  # keep the earlier valid version rather than fail the whole job
+                    log.warning("Could not fix scene %d: %s", i, e)
 
     # Final step: assemble, validate with the real Pack class, write, load back
-    await note("save", req.scenes, req.scenes)
-    slug = slugify(frame["title"]) if re.search(r"[A-Za-zА-Яа-я]", frame["title"]) else slugify(req.topic)
-    data = assemble(req, frame, scenes, slug)
-    return save_pack(data, out_root, slug)
-
-
-async def _noop() -> None:
-    return None
+    await note("save", n)
+    slug = slugify(frame["title"]) if re.search(r"[A-Za-zА-Яа-я]", frame["title"]) else slugify(req.theme)
+    return save_pack(assemble(req, frame, scenes, slug), out_root, slug)

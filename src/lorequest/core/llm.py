@@ -84,6 +84,23 @@ class LLM:
         }
         return await self._post_chat(payload)
 
+    async def chat_text(self, system: str, messages: list[dict], think: bool = True, temperature: float = 0.7,
+                        num_predict: int = 6000, timeout: int = 900) -> str | None:
+        """A free-form request, optionally with the model's native "thinking" switched on.
+
+        Used by the generator for planning and reviewing: the model reasons first (hidden thinking, if the model has it),
+        and only the final answer text is returned. If the model has no thinking mode, the plain answer is returned instead.
+        """
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "stream": False,
+            "think": think,
+            "keep_alive": "2h",
+            "options": {"temperature": temperature, "top_p": 0.9, "num_ctx": 8192, "num_predict": num_predict},
+        }
+        return await self._post_chat(payload, timeout)
+
     async def chat_json(self, system: str, messages: list[dict], schema: dict, temperature: float = 0.7,
                         num_predict: int = 1800, timeout: int = 240) -> str | None:
         """A request that must answer with JSON matching `schema` (Ollama structured outputs).

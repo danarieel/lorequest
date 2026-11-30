@@ -5,6 +5,7 @@ import asyncio
 import html
 import logging
 import random
+import time
 from datetime import datetime, timezone
 
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, types
@@ -14,7 +15,8 @@ from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import FSInputFile, KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove
+from aiogram.types import (FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup,
+                           ReplyKeyboardRemove)
 from aiogram.utils.chat_action import ChatActionSender
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -22,12 +24,17 @@ from ..config import Settings
 from ..core.generator import (MAX_SCENES, MIN_SCENES, GenerationCancelled, GenerationError, GenRequest, generate_pack,
                               normalize_hero, normalize_topic)
 from ..core.llm import LLM
+from ..core.registry import PackRegistry
 from .messages import t
 from ..core.pack import Location, Pack
 from ..core.store import Store
 
 log = logging.getLogger("lorequest")
 FREE = "free"
+TONES = {
+    "horror": ("Horror", "Хоррор"), "fantasy": ("Fantasy", "Фэнтези"), "mystery": ("Mystery", "Детектив"),
+    "adventure": ("Adventure", "Приключение"), "sci-fi": ("Sci-fi", "Фантастика"), "humor": ("Humor", "Юмор"),
+}
 
 
 class Q(StatesGroup):
@@ -38,6 +45,7 @@ class Q(StatesGroup):
 class Create(StatesGroup):
     """States of the /create dialog (collecting the data for a generated pack)."""
     topic = State()      # waiting for the quest topic
+    tone = State()       # waiting for the genre (optional)
     count = State()      # waiting for the number of scenes
     hero = State()       # waiting for the hero's name
     confirm = State()    # waiting for "Generate" / "Cancel"
@@ -55,8 +63,9 @@ class AccessMiddleware(BaseMiddleware):
         if not self.app.is_allowed(uid):
             log.info("Ignoring message from %s (not allowed)", uid)
             return None
-        if event.text and event.text.startswith("/start") and event.date:
-            age = (datetime.now(timezone.utc) - event.date).total_seconds()
+        text, date = getattr(event, "text", None), getattr(event, "date", None)
+        if text and text.startswith("/start") and date:
+            age = (datetime.now(timezone.utc) - date).total_seconds()
             if age > 900:  # a /start queued during downtime must not start a quest retroactively
                 log.info("Ignoring stale /start (%.0f s)", age)
                 return None
@@ -64,7 +73,8 @@ class AccessMiddleware(BaseMiddleware):
 
 
 class QuestApp:
-    def __init__(self, pack: Pack, settings: Settings, store: Store, llm: LLM, bot: Bot | None = None):
+    def __init__(self, pack: Pack, settings: Settings, store: Store, llm: LLM, bot: Bot | None = None,
+                 registry: PackRegistry | None = None):
         self.pack, self.s, self.store, self.llm = pack, settings, store, llm
         self.ui = pack.ui
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -76,7 +86,9 @@ class QuestApp:
         self._cancel: set[int] = set()    # chats whose running generation was cancelled
         self._bag: list[str] = []
         self._last_phrase: str | None = None
+        self.registry = registry or PackRegistry(settings.pack_dir.parent)   # where /play looks for packs
         self.dp.message.outer_middleware(AccessMiddleware(self))
+        self.dp.callback_query.outer_middleware(AccessMiddleware(self))
         self._register()
 
     def is_allowed(self, uid: int | None) -> bool:
@@ -89,6 +101,13 @@ class QuestApp:
         if s.deliver and uid == s.recipient_id:
             return True  # the delivery recipient always needs access
         return s.access == "list" and uid in s.allowed_ids
+
+    def switch_pack(self, pack: Pack):
+        """Make `pack` the active quest of the bot (for everyone; a pack per user is on the roadmap)."""
+        self.pack, self.ui = pack, pack.ui
+        self.llm = LLM(pack, self.s.ollama_url, self.s.model)
+        self._bag.clear()
+        self._last_phrase = None
 
     # ---------- keyboards ----------
     def kb_choices(self, loc: Location) -> ReplyKeyboardMarkup:
@@ -198,7 +217,12 @@ class QuestApp:
     # ---------- the main turn ----------
     async def on_choice(self, message: types.Message, state: FSMContext):
         data = await state.get_data()
-        loc = self.pack.loc(data["stage"])
+        try:
+            loc = self.pack.loc(data["stage"])
+        except KeyError:  # the active pack was switched under this player: start over in the new one
+            await state.clear()
+            await self.begin(message.chat.id, state)
+            return
         raw = message.text.strip()[:300]  # limit: long input must not bloat the model context
         chat_id = message.chat.id
         ui, pack = self.ui, self.pack
@@ -217,16 +241,16 @@ class QuestApp:
             await message.answer(egg)
             return
 
-        if raw == ui["start_button"]:  # the start button (works once)
+        if raw == self.ui["start_button"]:  # the start button (works once)
             if loc.id == pack.first.id and not data.get("started"):
                 await state.update_data(started=True)
                 await self.send_location(chat_id, loc)
             return
         if loc.id == pack.first.id and not data.get("started"):
-            await message.answer(ui["press_start"], reply_markup=self.kb_start())
+            await message.answer(self.ui["press_start"], reply_markup=self.kb_start())
             return
         if data.get("next_action"):  # waiting for the "continue" button: no further moves accepted
-            await message.answer(ui["waiting_confirm"], reply_markup=self.kb_next())
+            await message.answer(self.ui["waiting_confirm"], reply_markup=self.kb_next())
             return
 
         custom_mode = data.get("custom", False)
@@ -245,10 +269,10 @@ class QuestApp:
             context=loc.context, choice=choice, instruction=loc.instruction, reminder=pack.prompts["reminder"])
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback)
-        text = ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
+        text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
         fact = pack.find_fact(choice, self.used_facts)
         if fact:
-            text += "\n\n" + ui["fact_footnote"].format(fact=html.escape(fact))
+            text += "\n\n" + self.ui["fact_footnote"].format(fact=html.escape(fact))
         await message.answer(text)
         await asyncio.sleep(2)
 
@@ -258,13 +282,13 @@ class QuestApp:
             async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
                 bridge = await self.llm.ask([{"role": "user", "content": bridge_prompt}], fallback="")
             if bridge:
-                await message.answer(ui["bridge_format"].format(text=html.escape(bridge)))
+                await message.answer(self.ui["bridge_format"].format(text=html.escape(bridge)))
                 await asyncio.sleep(2)
 
         nxt = pack.next_id(loc.id)
         await state.update_data(next_action=nxt)
         prompt_key = "confirm_prompt_final" if nxt == "final" else "confirm_prompt"
-        await message.answer(ui[prompt_key], reply_markup=self.kb_next())
+        await message.answer(self.ui[prompt_key], reply_markup=self.kb_next())
 
     async def give_hint(self, message: types.Message, state: FSMContext):
         level = (await state.get_data()).get("hint_level", 0)
@@ -291,7 +315,7 @@ class QuestApp:
 
     # ---------- handlers ----------
     def _register(self):
-        dp, ui = self.dp, self.ui
+        dp = self.dp
 
         @dp.message(Command("start"))
         async def start_cmd(message: types.Message, state: FSMContext):
@@ -303,7 +327,7 @@ class QuestApp:
                     verdict = t(s.operator_language, "id_match" if uid == s.recipient_id else "id_mismatch")
                     await self.notify_owner(t(s.operator_language, "recipient_started", uid=uid,
                                               configured=s.recipient_id, verdict=verdict))
-                    await message.answer(ui["recipient_waiting"])
+                    await message.answer(self.ui["recipient_waiting"])
                     return
                 stage = self.store.stage(uid)
                 if stage:
@@ -318,18 +342,18 @@ class QuestApp:
             if cur == Q.playing.state:
                 await self.give_hint(message, state)
             elif cur == Q.free.state:
-                await message.answer(ui["hint_free"])
+                await message.answer(self.ui["hint_free"])
             else:
-                await message.answer(ui["hint_early"])
+                await message.answer(self.ui["hint_early"])
 
         self._register_create()  # /create must be registered BEFORE the generic text handlers below
 
         @dp.message(Q.playing, F.text)
         async def playing(message: types.Message, state: FSMContext):
             if message.text.startswith("/"):  # commands inside the quest are not player moves
-                await message.answer(ui["unknown_command"])
+                await message.answer(self.ui["unknown_command"])
                 return
-            if message.text in ui["next_phrases"]:  # the "continue" button: move on
+            if message.text in self.ui["next_phrases"]:  # the "continue" button: move on
                 action = (await state.get_data()).get("next_action")
                 if action:
                     await self.advance(message.chat.id, state, action)
@@ -345,15 +369,15 @@ class QuestApp:
             # state lost (bot restart): restore it from the saved file
             stage = self.store.stage(message.chat.id)
             if not stage:
-                await message.answer(ui["not_started"])
+                await message.answer(self.ui["not_started"])
                 return
-            await self.resume(message.chat.id, state, stage, pressed_next=message.text in ui["next_phrases"])
+            await self.resume(message.chat.id, state, stage, pressed_next=message.text in self.ui["next_phrases"])
 
         @dp.message(~F.text)
         async def non_text(message: types.Message):
-            await message.answer(ui["non_text"])
+            await message.answer(self.ui["non_text"])
 
-    # ---------- /create: the pack generator dialog ----------
+    # ---------- /create and /play ----------
     def can_create(self, uid: int | None) -> bool:
         """Who may generate packs (config.json: "create"). It writes files and keeps the GPU busy, so owner-only by default."""
         policy = self.s.create
@@ -361,16 +385,51 @@ class QuestApp:
             return False
         return uid == self.s.owner_id if policy == "owner" else self.is_allowed(uid)
 
+    def can_switch(self, uid: int | None) -> bool:
+        """Switching the quest affects everyone, so: the owner, or everyone with access if create == "allowed"."""
+        return uid is not None and (uid == self.s.owner_id or (self.s.create == "allowed" and self.is_allowed(uid)))
+
+    def kb_packs(self) -> InlineKeyboardMarkup:
+        current = self.registry.id_of(self.pack.root)
+        rows = [[InlineKeyboardButton(text=("★ " if p.id == current else "") + p.title, callback_data=f"pk:{p.id}")]
+                for p in self.registry.list() if len(p.id.encode()) <= 60]  # Telegram limits callback data to 64 bytes
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+
     def _register_create(self):
-        """Registers the /create dialog: topic -> number of scenes -> hero name -> confirm -> generation."""
+        """Registers /play and the /create dialog: topic -> genre -> scenes -> hero name -> confirm -> generation."""
         dp, lang = self.dp, self.s.operator_language
+        idx = 1 if lang == "ru" else 0
+        # button label (either language) -> genre key
+        tone_by_label = {label.lower(): key for key, labels in TONES.items() for label in labels}
 
         def T(key: str, **kw) -> str:
             return t(lang, key, **kw)
 
-        def keyboard(*labels: str) -> ReplyKeyboardMarkup:
-            return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=x) for x in labels]],
+        def keyboard(*rows: list[str]) -> ReplyKeyboardMarkup:
+            return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=x) for x in row] for row in rows],
                                        resize_keyboard=True, one_time_keyboard=True)
+
+        @dp.message(Command("play"))
+        async def play_cmd(message: types.Message):
+            if not self.can_switch(message.from_user.id):
+                await message.answer(T("play_denied"))
+                return
+            await message.answer(T("play_choose"), reply_markup=self.kb_packs())
+
+        @dp.callback_query(F.data.startswith("pk:"))
+        async def play_pick(cb: types.CallbackQuery, state: FSMContext):
+            await self.bot.answer_callback_query(cb.id)  # stops the loading spinner on the button
+            chat_id = cb.message.chat.id
+            if not self.can_switch(cb.from_user.id):
+                await self.bot.send_message(chat_id, T("play_denied"))
+                return
+            pack = self.registry.load(cb.data[3:])
+            if pack is None:
+                await self.bot.send_message(chat_id, T("play_missing"))
+                return
+            self.switch_pack(pack)
+            await state.clear()
+            await self.begin(chat_id, state)
 
         @dp.message(Command("create"))
         async def create_cmd(message: types.Message, state: FSMContext):
@@ -396,9 +455,24 @@ class QuestApp:
                 await message.answer(T("create_bad_topic"))
                 return
             await state.update_data(topic=topic)
+            await state.set_state(Create.tone)
+            labels = [v[idx] for v in TONES.values()]
+            await message.answer(T("create_ask_tone"), reply_markup=keyboard(labels[:3], labels[3:], [T("create_tone_any")]))
+
+        @dp.message(Create.tone, F.text)
+        async def create_tone(message: types.Message, state: FSMContext):
+            answer = message.text.strip().lower()
+            if answer in tone_by_label:
+                tone = tone_by_label[answer]
+            elif answer in {T("create_tone_any").lower(), "any", "any genre", "любой", "любой жанр"}:
+                tone = None
+            else:
+                await message.answer(T("create_ask_tone"))
+                return
+            await state.update_data(tone=tone)
             await state.set_state(Create.count)
             await message.answer(T("create_ask_count", lo=MIN_SCENES, hi=MAX_SCENES),
-                                 reply_markup=keyboard(*[str(n) for n in range(MIN_SCENES, MAX_SCENES + 1)]))
+                                 reply_markup=keyboard([str(n) for n in range(MIN_SCENES, MAX_SCENES + 1)]))
 
         @dp.message(Create.count, F.text)
         async def create_count(message: types.Message, state: FSMContext):
@@ -408,7 +482,8 @@ class QuestApp:
                 return
             await state.update_data(count=int(raw))
             await state.set_state(Create.hero)
-            await message.answer(T("create_ask_hero"), reply_markup=ReplyKeyboardRemove())
+            own = normalize_hero(message.from_user.first_name or "")  # offer the Telegram name as a ready button
+            await message.answer(T("create_ask_hero"), reply_markup=keyboard([own]) if own else ReplyKeyboardRemove())
 
         @dp.message(Create.hero, F.text)
         async def create_hero(message: types.Message, state: FSMContext):
@@ -419,9 +494,10 @@ class QuestApp:
             await state.update_data(hero=hero)
             await state.set_state(Create.confirm)
             data = await state.get_data()
+            tone = TONES[data["tone"]][idx] if data.get("tone") else T("create_tone_any")
             await message.answer(
-                T("create_confirm", topic=html.escape(data["topic"]), n=data["count"], hero=html.escape(hero)),
-                reply_markup=keyboard(T("create_btn_go"), T("create_btn_cancel")))
+                T("create_confirm", topic=html.escape(data["topic"]), tone=tone, n=data["count"], hero=html.escape(hero)),
+                reply_markup=keyboard([T("create_btn_go"), T("create_btn_cancel")]))
 
         @dp.message(Create.confirm, F.text)
         async def create_confirm(message: types.Message, state: FSMContext):
@@ -432,8 +508,8 @@ class QuestApp:
                 await state.clear()
                 await message.answer(T("create_cancelled"), reply_markup=ReplyKeyboardRemove())
             else:
-                await message.answer(T("create_confirm", topic="", n="", hero=""),
-                                     reply_markup=keyboard(T("create_btn_go"), T("create_btn_cancel")))
+                await message.answer(f"{T('create_btn_go')} / {T('create_btn_cancel')}",
+                                     reply_markup=keyboard([T("create_btn_go"), T("create_btn_cancel")]))
 
         @dp.message(Create.working, F.text)
         async def create_busy(message: types.Message):
@@ -443,20 +519,19 @@ class QuestApp:
         """Run the generation for the collected answers and report progress by editing one status message."""
         lang, chat_id = self.s.operator_language, message.chat.id
         data = await state.get_data()
-        req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"])
+        req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"], tone=data.get("tone"))
         await state.set_state(Create.working)
         if self._gen_lock.locked():
             await message.answer(t(lang, "create_queue"), reply_markup=ReplyKeyboardRemove())
         async with self._gen_lock:
             self._cancel.discard(chat_id)
-            status = await message.answer(t(lang, "create_progress_frame"), reply_markup=ReplyKeyboardRemove())
+            status = await message.answer(t(lang, "create_progress_brief"), reply_markup=ReplyKeyboardRemove())
+            started = time.time()
 
             async def progress(stage: str, i: int, n: int):
-                text = {"frame": t(lang, "create_progress_frame"),
-                        "scene": t(lang, "create_progress_scene", i=i, n=n),
-                        "save": t(lang, "create_progress_save")}[stage]
+                text = t(lang, f"create_progress_{stage}", i=i, n=n)
                 try:
-                    await status.edit_text(text)
+                    await status.edit_text(f"{text}  ({int(time.time() - started)} s)")
                 except Exception:  # e.g. "message is not modified": progress display must never stop the generation
                     pass
 
@@ -471,10 +546,15 @@ class QuestApp:
                 log.exception("Pack generation crashed")
                 await message.answer(t(lang, "create_failed", error="internal error, see data/bot.log"))
             else:
-                title = Pack.load(folder).meta["title"]
-                cmd = f"python bot.py --pack {folder.as_posix()}"
-                await message.answer(t(lang, "create_done", title=html.escape(title),
-                                       folder=html.escape(str(folder)), cmd=html.escape(cmd)))
+                made = Pack.load(folder)
+                text = t(lang, "create_done", title=html.escape(made.meta["title"]), n=len(made.locations),
+                         folder=html.escape(str(folder)))
+                pack_id = self.registry.id_of(folder)
+                if pack_id and len(pack_id.encode()) <= 60:   # the pack lies under the packs root: offer to play it right away
+                    button = InlineKeyboardButton(text=t(lang, "create_btn_play"), callback_data=f"pk:{pack_id}")
+                    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
+                else:
+                    await message.answer(text + t(lang, "create_done_cmd", cmd=html.escape(f"python bot.py --pack {folder.as_posix()}")))
                 try:
                     await message.answer_document(FSInputFile(folder / "pack.yaml"))
                 except Exception:

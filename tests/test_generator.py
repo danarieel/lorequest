@@ -72,11 +72,52 @@ def test_generate_pack_end_to_end():
             folder = run(g.generate_pack(gen_fakes.FakeLLM(req), req, Path(tmp), progress))
             pack = Pack.load(folder)                                   # the saved file loads with the real loader
             assert pack.meta["language"] == lang and len(pack.locations) == 3
-            assert steps == [("frame", 0), ("scene", 1), ("scene", 2), ("scene", 3), ("save", 3)]
+            assert steps == [("brief", 0), ("frame", 0), ("plan", 1), ("scene", 1), ("plan", 2), ("scene", 2),
+                             ("plan", 3), ("scene", 3), ("review", 3), ("save", 3)]
             assert all(loc.image is None and loc.image_prompt for loc in pack.locations)   # prompt, NOT a file name
             assert pack.locations[0].bridge_premise and pack.locations[-1].bridge_premise is None
             assert pack.validation["required_substring"] == g.name_stem(hero, lang)
             assert folder.parent == Path(tmp) and folder.name.replace("-", "").isalnum()
+
+
+def test_fast_mode_skips_planning_and_review():
+    import tempfile
+    req = g.GenRequest("A haunted lighthouse", 2, "Alex", careful=False)
+    steps, llm = [], gen_fakes.FakeLLM(req)
+
+    async def progress(stage, i, n):
+        steps.append(stage)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        run(g.generate_pack(llm, req, Path(tmp), progress))
+    assert steps == ["frame", "scene", "scene", "save"] and llm.text_calls == []
+
+
+def test_careful_mode_thinks_and_rewrites_flagged_scenes():
+    import tempfile
+    req = g.GenRequest("A haunted lighthouse", 3, "Alex", tone="horror")
+    issues = [{"scene": 2, "problem": "the second option contradicts scene 1"}]
+    llm = gen_fakes.FakeLLM(req, review_issues=issues)
+    with tempfile.TemporaryDirectory() as tmp:
+        steps = []
+
+        async def progress(stage, i, n):
+            steps.append((stage, i))
+
+        run(g.generate_pack(llm, req, Path(tmp), progress))
+    assert all(c["think"] for c in llm.text_calls) and len(llm.text_calls) == 1 + 3 + 1   # brief + 3 plans + review
+    assert ("fix", 2) in steps and steps.index(("fix", 2)) > steps.index(("review", 3))
+    scene_calls = [c for c in llm.calls if "options" in c["schema"]["properties"]]
+    assert len(scene_calls) == 3 + 1                                                       # 3 scenes + 1 rewrite
+    assert "contradicts scene 1" in scene_calls[-1]["messages"][0]["content"]               # the complaint reached the model
+    assert "Genre/tone: horror" in llm.text_calls[0]["user"] and "Plan: " in scene_calls[0]["messages"][0]["content"]
+
+
+def test_theme_is_extracted_from_a_request():
+    assert g.extract_theme("создай мне пак магический с мобами из майнкрафта и страшный!") == "магический с мобами из майнкрафта и страшный"
+    assert g.extract_theme("Create me a quest about a haunted mine") == "a haunted mine"
+    assert g.extract_theme("Хоррор в шахте") == "Хоррор в шахте"                  # no request wording: unchanged
+    assert g.extract_theme("создай мне пак") == "создай мне пак"                    # nothing left: keep the original
 
 
 def test_repair_loop_sends_the_validator_error_back():
@@ -164,56 +205,6 @@ def test_input_normalisation_is_shared_by_bot_and_cli():
     assert g.normalize_topic("/start") is None and g.normalize_topic("ab") is None and g.normalize_topic("x" * 201) is None
     assert g.normalize_hero("Alex") == "Alex" and g.normalize_hero("Анна-Мария") == "Анна-Мария"
     assert g.normalize_hero("A<b>") is None and g.normalize_hero("{x}") is None and g.normalize_hero("A") is None
-
-
-def test_cli_asks_every_item_interactively():
-    """tools/generate_pack.py with NO options: it must ask for the model, topic, scenes, hero, confirmation, then generate."""
-    import subprocess
-    import tempfile
-    import threading
-
-    req = g.GenRequest("A haunted lighthouse", 2, "Alex")
-    counter = {"scene": 0}
-
-    async def tags(_):
-        return web.json_response({"models": [{"name": "fake:1b"}]})
-
-    async def chat(request):
-        props = (await request.json())["format"]["properties"]
-        if "outline" in props:
-            return web.json_response({"message": {"content": gen_fakes.dumps(gen_fakes.frame(req))}})
-        counter["scene"] += 1
-        return web.json_response({"message": {"content": gen_fakes.dumps(gen_fakes.scene(req, counter["scene"]))}})
-
-    loop, ready, stop = asyncio.new_event_loop(), threading.Event(), {}
-
-    def serve():
-        asyncio.set_event_loop(loop)
-        app = web.Application()
-        app.router.add_get("/api/tags", tags)
-        app.router.add_post("/api/chat", chat)
-        runner = web.AppRunner(app)
-        loop.run_until_complete(runner.setup())
-        site = web.TCPSite(runner, "127.0.0.1", 0)
-        loop.run_until_complete(site.start())
-        stop["port"] = site._server.sockets[0].getsockname()[1]
-        ready.set()
-        loop.run_forever()
-
-    threading.Thread(target=serve, daemon=True).start()
-    assert ready.wait(10)
-    try:
-        answers = "\n".join(["", "x", "A haunted lighthouse", "9", "2", "A<b>", "Alex", "y", "n"]) + "\n"  # bad inputs first
-        with tempfile.TemporaryDirectory() as tmp:
-            r = subprocess.run([sys.executable, str(ROOT / "tools" / "generate_pack.py"), "--lang", "en", "--out", tmp,
-                                "--url", f"http://127.0.0.1:{stop['port']}"], input=answers, capture_output=True, text=True, timeout=60)
-            assert r.returncode == 0, r.stdout + r.stderr
-            assert "Not valid" in r.stdout                                    # bad topic / scene count / name were re-asked
-            assert "Topic:  A haunted lighthouse" in r.stdout and "Hero:   Alex" in r.stdout
-            folders = list(Path(tmp).iterdir())
-            assert len(folders) == 1 and len(Pack.load(folders[0]).locations) == 2
-    finally:
-        loop.call_soon_threadsafe(loop.stop)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,9 @@ def frame(req) -> dict:
         "narrator_name": "Смотритель" if ru else "The Keeper",
         "voice": ("Говорит спокойно и устало, с сухим юмором, никогда не шутит над бедой." if ru else
                   "Speaks calmly and wearily, with dry wit, and never jokes about real danger."),
+        "premise": ("Старый маяк стоит над штормовым морем; герой хочет зажечь лампу, а шторм и тьма мешают." if ru else
+                    "An old lighthouse stands over a stormy sea; the hero wants to relight the lamp, but the storm and the dark resist."),
+        "cast": ["Маяк", "Лампа", "Шторм"] if ru else ["The Lighthouse", "The Lamp", "The Storm"],
         "outline": [(f"Сцена {i}: герой делает шаг вперёд." if ru else f"Scene {i}: the hero takes a step forward.")
                     for i in range(1, req.scenes + 1)],
         "fewshot": [
@@ -54,16 +57,25 @@ class FakeLLM:
     `script` is a list of raw strings (or dicts); when it runs out, valid frame/scene answers are produced.
     """
 
-    def __init__(self, req, script=None):
+    def __init__(self, req, script=None, review_issues=None):
         self.req, self.script, self.calls = req, list(script or []), []
+        self.text_calls = []                 # free-text (plan / review) requests
+        self.review_issues = review_issues or []
         self._scene_no = 0
+
+    async def chat_text(self, system, messages, think=True, **_):
+        self.text_calls.append({"system": system, "user": messages[-1]["content"], "think": think})
+        return "Plan: the hero faces the next obstacle; every option leads somewhere concrete."
 
     async def chat_json(self, system, messages, schema, temperature=0.7, **_):
         self.calls.append({"system": system, "messages": [dict(m) for m in messages], "schema": schema})
         if self.script:
             item = self.script.pop(0)
             return item if isinstance(item, str) else dumps(item)
-        if "outline" in schema.get("properties", {}):
+        props = schema.get("properties", {})
+        if "outline" in props:
             return dumps(frame(self.req))
+        if "issues" in props:
+            return dumps({"ok": not self.review_issues, "issues": self.review_issues})
         self._scene_no += 1
         return dumps(scene(self.req, self._scene_no))

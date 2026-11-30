@@ -19,12 +19,17 @@ Start from `packs/template/pack.yaml`: every key is commented there.
 | `free_chat` | `prompt`: appended to free-chat requests after the final. |
 | `validation` | `required_substring` (every scripted reply must contain it), `forbidden_patterns` (regex; replies matching them are regenerated), `reject_cjk`, `max_chars`. |
 
-## Generated packs (`/create`)
+## Generated packs (`/create`) and switching quests (`/play`)
 
-The `/create` command (owner only by default) builds a pack with the local model and saves it to `packs/generated/<slug>/pack.yaml`.
-The model writes only story content as small JSON objects (title, narrator, outline, scenes); the engine strings (`ui`), prompt templates and
-validation settings are ready-made per language, and the result is checked with the same `Pack` class that loads hand-written packs.
-A generated pack is a normal pack: open it, edit it, add `image:` files. Details: `src/lorequest/core/generator.py` (heavily commented).
+`/create` (owner only by default) builds a pack with the local model and saves it to `packs/generated/<slug>/pack.yaml`.
+The model writes only story content; the engine strings (`ui`), prompt templates and validation settings are ready-made per language,
+and the result is checked with the same `Pack` class that loads hand-written packs. The default "careful" pipeline thinks first:
+design brief -> story frame (premise, cast, outline) -> for every scene a plan, then the scene as schema-constrained JSON ->
+a critical review of the whole quest -> rewrite of the flagged scenes. A generated pack is a normal pack: open it, edit it,
+add `image:` files (`image_prompt` holds a prompt for an image generator). Details: `src/lorequest/core/generator.py`.
+
+`/play` lists every pack under `packs/` (including `packs/generated/`) and makes the chosen one the active quest of the bot
+(the same button appears after `/create` finishes). It switches the quest for everyone; a pack per user is on the roadmap.
 
 ## How a turn works
 

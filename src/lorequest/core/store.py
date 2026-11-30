@@ -29,6 +29,15 @@ class Store:
         stages[str(uid)] = stage
         self.update(stages=stages)
 
+    def pack_of(self, uid: int) -> str | None:
+        """Id of the pack this user chose with /play (None = the bot's default pack)."""
+        return self.load().get("packs", {}).get(str(uid))
+
+    def set_pack(self, uid: int, pack_id: str):
+        packs = self.load().get("packs", {})
+        packs[str(uid)] = pack_id
+        self.update(packs=packs)
+
     def forget_user(self, uid: int):
         stages = {k: v for k, v in self.load().get("stages", {}).items() if k != str(uid)}
         self.update(stages=stages)
