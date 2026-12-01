@@ -11,7 +11,7 @@
 
 ### Что это
 
-`lorequest` — движок текстовых квестов для Telegram на `aiogram`. Сюжет написан заранее и хранится в YAML-паках (`packs/`), логика игры — в Python (`src/`). Локальная модель (Ollama, без облака и API-ключей) пишет только комментарии рассказчика, «мостики» после свободных ходов, финальный вердикт и свободный чат после концовки. Каждый ответ модели чистится и проверяется, поэтому небольшая локальная модель не уводит историю в сторону.
+`lorequest` — движок текстовых квестов для Telegram на `aiogram`. Сюжет написан заранее и хранится в YAML-паках (`packs/`), логика игры — в Python (`src/`). Модель (OpenAI-совместимый API или локальный OpenAI-совместимый клиент) пишет только комментарии рассказчика, «мостики» после свободных ходов, финальный вердикт и свободный чат после концовки. Каждый ответ модели чистится и проверяется, поэтому небольшая локальная модель не уводит историю в сторону.
 
 **Ключевые решения**
 
@@ -36,7 +36,7 @@ lorequest/
 │   ├── config.py             .env + config.json + флаги CLI -> Settings
 │   ├── core/                 ядро без Telegram
 │   │   ├── pack.py           загрузка и ПРОВЕРКА pack.yaml
-│   │   ├── llm.py            клиент Ollama, ретраи, проверка ответов, запросы по JSON-схеме
+│   │   ├── llm.py            клиент LLM API (OpenAI-совместимый), ретраи, проверка ответов, запросы по JSON-схеме
 │   │   ├── generator.py      /create: генерация и валидация новых паков
 │   │   └── store.py          сохранённый прогресс (JSON)
 │   └── bot/                  слой Telegram
@@ -56,7 +56,7 @@ lorequest/
 
 ### Запуск локально
 
-Нужны: Python 3.10+, [Ollama](https://ollama.com) с моделью, токен бота от [@BotFather](https://t.me/BotFather).
+Нужны: Python 3.10+, OpenAI-совместимый API с доступной моделью, токен бота от [@BotFather](https://t.me/BotFather).
 
 ```powershell
 # Windows (PowerShell); в Linux/macOS: python3 -m venv .venv && source .venv/bin/activate, cp вместо copy
@@ -65,7 +65,6 @@ cd lorequest
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-ollama pull qwen3:8b
 
 copy .env.example .env
 copy config.example.json config.json
@@ -75,7 +74,9 @@ copy config.example.json config.json
 
 ```
 TELEGRAM_TOKEN=токен_от_BotFather
-OLLAMA_MODEL=qwen3:8b          # точное имя из `ollama list`
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_API_KEY=sk-...          # пусто, если локальный бэкенд (LM Studio) не требует ключа
 ```
 
 `config.json`: `owner_id` — ваш Telegram ID (узнать: [@userinfobot](https://t.me/userinfobot)). Остальные ключи опциональны:
@@ -84,7 +85,6 @@ OLLAMA_MODEL=qwen3:8b          # точное имя из `ollama list`
 |---|---|
 | `access` | Кто может писать боту: `owner` (по умолчанию), `list` (+ `allowed_ids`), `anyone` |
 | `create` | Кто может вызывать `/create`: `owner` (по умолчанию), `allowed`, `off` |
-| `recipient_id`, `launch_at` | Только с `--deliver`: кому и когда отправить квест (локальное время ПК, `2026-12-31T00:00:00`) |
 | `operator_language` | Язык сообщений оператору: `en` или `ru` |
 
 Запуск из корня репозитория:
@@ -92,7 +92,8 @@ OLLAMA_MODEL=qwen3:8b          # точное имя из `ollama list`
 ```powershell
 python bot.py                          # демо-пак packs/lighthouse
 python bot.py --pack packs/my_world    # свой пак
-python bot.py --deliver                # дополнительно отправить квест получателю в launch_at
+python bot.py
+
 python bot.py --reset                  # стереть сохранённый прогресс
 ```
 
@@ -167,7 +168,7 @@ MIT. Лицензию используемой модели проверяйте
 
 ### What it is
 
-`lorequest` is a Telegram text-quest engine built on `aiogram`. The plot is written in advance and lives in YAML packs (`packs/`); the game logic is Python (`src/`). A local model (Ollama: no cloud, no API keys) only writes the narrator's commentary, short "bridges" after free-text moves, a final verdict and the free chat after the ending. Every model reply is cleaned and validated, so a small local model cannot drag the story off course.
+`lorequest` is a Telegram text-quest engine built on `aiogram`. The plot is written in advance and lives in YAML packs (`packs/`); the game logic is Python (`src/`). An OpenAI-compatible model (or a local OpenAI-compatible client) only writes the narrator's commentary, short "bridges" after free-text moves, a final verdict and the free chat after the ending. Every model reply is cleaned and validated, so a small model cannot drag the story off course.
 
 **Key decisions**
 
@@ -180,7 +181,7 @@ MIT. Лицензию используемой модели проверяйте
 | Quest generator `/create` | A Telegram dialog → the local model returns schema-constrained JSON → code assembles and validates `pack.yaml` |
 | Safe defaults | The bot answers only its owner (`access`); `/create` is owner-only (`create`) |
 
-Also: a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts), and optional scheduled delivery of the quest to a recipient (`--deliver`).
+Also: a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
 
 ### Project structure
 
@@ -192,7 +193,7 @@ lorequest/
 │   ├── config.py             .env + config.json + CLI flags -> Settings
 │   ├── core/                 the engine, no Telegram code
 │   │   ├── pack.py           loads and VALIDATES pack.yaml
-│   │   ├── llm.py            Ollama client, retries, reply checks, JSON-schema requests
+│   │   ├── llm.py            LLM API client (OpenAI-compatible), retries, reply checks, JSON-schema requests
 │   │   ├── generator.py      /create: generates and validates new packs
 │   │   └── store.py          saved progress (JSON)
 │   └── bot/                  the Telegram layer
@@ -212,7 +213,7 @@ Rule of thumb: **content goes in `packs/`, behaviour goes in `src/lorequest/`**.
 
 ### Run locally
 
-You need Python 3.10+, [Ollama](https://ollama.com) with a model, and a bot token from [@BotFather](https://t.me/BotFather).
+You need Python 3.10+, an OpenAI-compatible API with a model, and a bot token from [@BotFather](https://t.me/BotFather).
 
 ```powershell
 # Windows (PowerShell); on Linux/macOS: python3 -m venv .venv && source .venv/bin/activate, cp instead of copy
@@ -221,7 +222,6 @@ cd lorequest
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-ollama pull qwen3:8b
 
 copy .env.example .env
 copy config.example.json config.json
@@ -231,7 +231,9 @@ copy config.example.json config.json
 
 ```
 TELEGRAM_TOKEN=token_from_BotFather
-OLLAMA_MODEL=qwen3:8b          # exact name from `ollama list`
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_API_KEY=sk-...      # exact key, or leave empty if your local backend doesn't require one
 ```
 
 `config.json`: `owner_id` is your Telegram ID ([@userinfobot](https://t.me/userinfobot) shows it). The other keys are optional:
@@ -240,7 +242,6 @@ OLLAMA_MODEL=qwen3:8b          # exact name from `ollama list`
 |---|---|
 | `access` | Who may talk to the bot: `owner` (default), `list` (+ `allowed_ids`), `anyone` |
 | `create` | Who may use `/create`: `owner` (default), `allowed`, `off` |
-| `recipient_id`, `launch_at` | Only with `--deliver`: who gets the quest and when (local machine time, `2026-12-31T00:00:00`) |
 | `operator_language` | Language of operator messages: `en` or `ru` |
 
 Start it from the repository root:
@@ -248,7 +249,6 @@ Start it from the repository root:
 ```powershell
 python bot.py                          # demo pack packs/lighthouse
 python bot.py --pack packs/my_world    # your own pack
-python bot.py --deliver                # also deliver the quest to the recipient at launch_at
 python bot.py --reset                  # wipe saved progress
 ```
 

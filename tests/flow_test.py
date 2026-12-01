@@ -1,4 +1,4 @@
-"""Run the whole quest without Telegram or Ollama (network and model are mocked): python tests/flow_test.py"""
+"""Run the whole quest without Telegram or a model API (network and model are mocked): python tests/flow_test.py"""
 import asyncio
 import datetime as dt
 import sys
@@ -21,7 +21,7 @@ from lorequest.core.pack import Pack  # noqa: E402
 from lorequest.core.registry import PackRegistry  # noqa: E402
 from lorequest.core.store import Store  # noqa: E402
 
-OWNER, RECIPIENT = 111111111, 222222222
+OWNER = 111111111
 OUT: list = []
 FAIL_FOR: set = set()
 FAILS = 0
@@ -55,13 +55,12 @@ def sent(needle, to=None):
     return any(needle in t and (to is None or c == to) for c, _, t, _ in OUT)
 
 
-def make_app(pack_dir, deliver, tmp, access="owner", allowed=frozenset(), registry=None):
+def make_app(pack_dir, tmp, access="owner", allowed=frozenset(), registry=None, create="allowed"):
     pack = Pack.load(ROOT / pack_dir)
-    s = Settings(token="123456:abcdef", owner_id=OWNER, recipient_id=RECIPIENT,
-                 launch_at=dt.datetime.now() + dt.timedelta(hours=5), model="fake", ollama_url="http://x",
-                 deliver=deliver, reset=False, access=access, allowed_ids=allowed, token_source="test",
-                 operator_language="en", pack_dir=ROOT / pack_dir, data_dir=Path(tmp))
-    llm = LLM(pack, s.ollama_url, s.model)
+    s = Settings(token="123456:abcdef", owner_id=OWNER, model="fake", base_url="http://x", api_key="",
+                 reset=False, access=access, allowed_ids=allowed, token_source="test",
+                 operator_language="en", pack_dir=ROOT / pack_dir, data_dir=Path(tmp), create=create)
+    llm = LLM(pack, s.base_url, s.model, s.api_key)
 
     async def fake_ask(messages, fallback, validate=True):
         return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
@@ -73,7 +72,7 @@ def make_app(pack_dir, deliver, tmp, access="owner", allowed=frozenset(), regist
 async def run_pack(pack_dir, secret_phrase):
     print(f"\n== {pack_dir}: normal mode (/start starts the quest)")
     with tempfile.TemporaryDirectory() as tmp:
-        app, pack = make_app(pack_dir, False, tmp)
+        app, pack = make_app(pack_dir, tmp)
         n = 0
 
         async def say(text, uid=OWNER, age=0):
@@ -96,7 +95,6 @@ async def run_pack(pack_dir, secret_phrase):
         first = pack.first
         check(not OUT, "the bot writes nothing before /start")
         await say("/start"); check(sent(pack.ui["intro"][:12]), "/start starts the quest")
-        await say("/start", uid=RECIPIENT); check(not OUT, "the recipient is ignored outside delivery mode")
         await say("/start", age=3600); check(not OUT, "a stale /start is ignored")
         await say("1"); check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
         await say(pack.ui["start_button"]); check(sent(first.title), "the start button opens the first location")
@@ -120,7 +118,7 @@ async def run_pack(pack_dir, secret_phrase):
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
                                              ("list", frozenset({999}), 888, False), ("anyone", frozenset(), 888, True)):
-            app2, _ = make_app(pack_dir, False, tmp, access=access, allowed=allowed)
+            app2, _ = make_app(pack_dir, tmp, access=access, allowed=allowed)
             OUT.clear()
             u = types.Update(update_id=900 + uid, message=types.Message(
                 message_id=1, date=dt.datetime.now(dt.timezone.utc), chat=types.Chat(id=uid, type="private"),
@@ -145,39 +143,6 @@ async def run_pack(pack_dir, secret_phrase):
         await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).clear()
         await say("something")
         check(sent(pack.ui["resumed"]) and sent(pack.first.title), "after a restart the player returns to their location")
-
-        print(f"== {pack_dir}: delivery mode")
-    with tempfile.TemporaryDirectory() as tmp:
-        app, pack = make_app(pack_dir, True, tmp)
-        n2 = 100
-
-        async def say2(text, uid):
-            nonlocal n2
-            n2 += 1
-            OUT.clear()
-            ents = [types.MessageEntity(type="bot_command", offset=0, length=len(text))] if text.startswith("/") else None
-            u = types.Update(update_id=n2, message=types.Message(
-                message_id=n2, date=dt.datetime.now(dt.timezone.utc), chat=types.Chat(id=uid, type="private"),
-                from_user=types.User(id=uid, is_bot=False, first_name="T"), text=text, entities=ents))
-            await app.dp.feed_update(app.bot, u)
-
-        await say2("/start", RECIPIENT)
-        check(sent("Match", OWNER) and sent(pack.ui["recipient_waiting"], RECIPIENT), "before launch time: the recipient is acknowledged and the owner gets an ID check")
-        await say2("/start", 999); check(not OUT, "a stranger is ignored")
-        await say2("hello", RECIPIENT); check(sent(pack.ui["not_started"]), "before launch the recipient gets no quest reply")
-        await app.fire_job()
-        check(sent(pack.ui["intro"][:12], RECIPIENT) and sent("Quest sent", OWNER), "fire_job sent the intro and notified the owner")
-        OUT.clear(); await app.fire_job(); check(not OUT, "a repeated fire_job sends nothing")
-        app.s.launch_at = dt.datetime.now() - dt.timedelta(minutes=1)
-        await say2(pack.ui["start_button"], RECIPIENT); check(sent(pack.first.title, RECIPIENT), "the recipient plays")
-        await say2("/start", RECIPIENT)
-        check(sent(pack.ui["resumed"], RECIPIENT) and not sent(pack.ui["intro"][:12]), "a repeated /start does not reset progress")
-        app.store.reset(); FAIL_FOR.add(RECIPIENT)
-        await app.fire_job()
-        check(sent("never pressed /start", OWNER), "the owner is told the recipient never pressed /start")
-        FAIL_FOR.clear()
-
-
 async def run_create():
     """The /create dialog: topic -> genre -> scenes -> hero -> confirm -> a saved pack -> /play (the model is faked)."""
     print("\n== /create dialog and /play")
@@ -185,7 +150,7 @@ async def run_create():
         root = Path(tmp) / "packs"                       # a packs root with the demo pack inside
         (root / "lighthouse").mkdir(parents=True)
         (root / "lighthouse" / "pack.yaml").write_text((ROOT / "packs/lighthouse/pack.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-        app, _ = make_app("packs/template", False, tmp, registry=PackRegistry(root))
+        app, _ = make_app("packs/template", tmp, registry=PackRegistry(root), create="allowed")
         app.s.generated_dir = root / "generated"
         fake = gen_fakes.FakeLLM(GenRequest("A haunted lighthouse", 3, "Alex"))
         app.llm.chat_json, app.llm.chat_text = fake.chat_json, fake.chat_text
@@ -235,15 +200,15 @@ async def run_create():
         title = Pack.load(folders[0]).meta["title"]
         check(app.pack.meta["title"] == title and sent(app.pack.ui["intro"][:6]), "pressing a quest switches the active pack and starts it")
         await say("", callback="pk:../../etc"); check(app.pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
-        await say("/play", uid=888, application=make_app("packs/template", False, tmp, access="anyone")[0])
-        check(sent("Only the owner"), "other users cannot switch the quest")
+        await say("/play", uid=888, application=make_app("packs/template", tmp, access="anyone", create="owner")[0])
+        check(sent("Only the owner"), "other users cannot switch the quest when create=owner")
 
         await say("/create"); await say("Another topic"); await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
         for policy, access, uid, expect in (("owner", "anyone", 888, False), ("allowed", "anyone", 888, True),
                                             ("off", "owner", OWNER, False), ("owner", "owner", OWNER, True)):
-            app2, _ = make_app("packs/template", False, tmp, access=access)
+            app2, _ = make_app("packs/template", tmp, access=access, create="allowed")
             app2.s.create = policy
             await say("/create", uid=uid, application=app2)
             check(sent("What should the quest be about") == expect, f"create={policy}, access={access}: user {uid} {'may' if expect else 'may not'} use /create")

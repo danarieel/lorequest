@@ -61,7 +61,6 @@ ui:
   unknown_command: "The Captain knows no such command, matey. The quest is not over."
   non_text: "The Captain only reads words, matey."
   not_started: "The Captain waits for his hour, matey."
-  recipient_waiting: "The Captain has noted you, matey. The door opens at midnight."
   resumed: "The thread snapped, but the Captain tied it again. Carry on."
   resumed_free: "The Captain is back. Speak, matey."
   hint_free: "Hints stay in the previous chapter, matey."

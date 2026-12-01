@@ -2,19 +2,7 @@
 
 MESSAGES = {
     "en": {
-        "model_down": "⚠️ Ollama is not responding or model «{model}» was not found. Replies will use fallbacks.",
-        "deliver_ok": "🟢 Delivery mode is running. Quest goes out {when}, recipient {recipient}, model {model}, images {have}/{need}.",
-        "deliver_problem": "⚠️ Delivery mode is running, but: {problems}. (Quest goes out {when}, recipient {recipient}, model {model}.)",
-        "p_recipient": "recipient_id in config.json is empty or equals your ID",
-        "p_model": "Ollama/model unavailable",
-        "p_images": "missing images: {names}",
-        "recipient_started": "Recipient pressed /start, ID: {uid} (config recipient_id = {configured}). {verdict}",
-        "id_match": "Match ✅",
-        "id_mismatch": "MISMATCH ⚠️ — fix config.json",
-        "sent_ok": "✅ Quest sent to the recipient.",
-        "forbidden": "⚠️ Telegram won't let the bot write to the recipient: they never pressed /start. "
-                     "Ask them to press it, restart the bot, and the quest will go out by itself.",
-        "failed": "⚠️ Could not send the quest after 6 attempts, see data/bot.log.",
+        "model_down": "⚠️ The model API is not responding or model «{model}» was not found. Replies will use fallbacks.",
         "token_rejected": "Telegram rejected the bot token ({source}, bot id {bot_id}): it is wrong or revoked. If you set TELEGRAM_TOKEN earlier (setx), remove that variable or put the right token into .env (the .env value wins).",
         "create_denied": "/create is not available to you (see `create` in config.json).",
         "create_ask_topic": "What should the quest be about? Describe the theme: the place, the mood, who the hero faces. Example: «A haunted mine, Minecraft mobs, magic, a feeling of dread». No need to write «create me a quest». /cancel stops.",
@@ -45,22 +33,9 @@ MESSAGES = {
         "play_choose": "Which quest do you want to play? (This switches the active quest of the bot.)",
         "play_denied": "Only the owner can switch quests.",
         "play_missing": "That pack could not be loaded.",
-        "no_recipient": "⚠️ Launch time, but recipient_id is not configured (empty or equals your ID). Quest not sent.",
     },
     "ru": {
-        "model_down": "⚠️ Ollama не отвечает или модель «{model}» не найдена. Ответы будут заготовками.",
-        "deliver_ok": "🟢 Режим доставки запущен. Квест уйдёт {when}, получатель {recipient}, модель {model}, картинки {have}/{need}.",
-        "deliver_problem": "⚠️ Режим доставки запущен, но: {problems}. (Квест уйдёт {when}, получатель {recipient}, модель {model}.)",
-        "p_recipient": "recipient_id в config.json пуст или равен твоему ID",
-        "p_model": "Ollama/модель недоступны",
-        "p_images": "нет картинок: {names}",
-        "recipient_started": "Получатель нажал /start, его ID: {uid} (в config.json recipient_id = {configured}). {verdict}",
-        "id_match": "Совпадает ✅",
-        "id_mismatch": "НЕ СОВПАДАЕТ ⚠️ — поправь config.json",
-        "sent_ok": "✅ Квест отправлен получателю.",
-        "forbidden": "⚠️ Telegram не даёт написать получателю: он не нажимал /start у бота. "
-                     "Пусть нажмёт и перезапусти бота — квест уйдёт сам.",
-        "failed": "⚠️ Не удалось отправить квест за 6 попыток, смотри data/bot.log.",
+        "model_down": "⚠️ API модели не отвечает или модель «{model}» не найдена. Ответы будут заготовками.",
         "token_rejected": "Telegram отклонил токен бота ({source}, id бота {bot_id}): он неверный или отозван. Если раньше задавали TELEGRAM_TOKEN через setx, удалите эту переменную или впишите верный токен в .env (значение из .env главнее).",
         "create_denied": "Команда /create вам недоступна (см. параметр `create` в config.json).",
         "create_ask_topic": "О чём должен быть квест? Опишите тему: место, настроение, с чем сталкивается герой. Пример: «Заброшенная шахта, мобы из майнкрафта, магия, ощущение ужаса». Писать «создай мне квест» не нужно. /cancel — отмена.",
@@ -91,7 +66,6 @@ MESSAGES = {
         "play_choose": "Какой квест запустить? (Это переключает активный квест бота.)",
         "play_denied": "Переключать квесты может только владелец.",
         "play_missing": "Не удалось загрузить этот пак.",
-        "no_recipient": "⚠️ Час X, но recipient_id не настроен (пусто или равен твоему ID). Квест не отправлен.",
     },
 }
 

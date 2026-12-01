@@ -10,7 +10,7 @@ pip install -r requirements.txt
 python tests/test_pack.py && python tests/test_generator.py && python tests/flow_test.py   # must pass before you open a PR
 ```
 
-The tests need neither Telegram nor Ollama (both are mocked), so they run anywhere and in CI.
+The tests need neither Telegram nor a model API (both are mocked), so they run anywhere and in CI.
 
 ## What fits well
 

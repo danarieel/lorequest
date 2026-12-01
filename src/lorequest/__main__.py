@@ -1,4 +1,4 @@
-"""Run: python bot.py --pack packs/lighthouse [--deliver] [--reset]   (or `python -m lorequest ...` after `pip install -e .`)"""
+"""Run: python bot.py --pack packs/lighthouse [--reset]   (or `python -m lorequest ...` after `pip install -e .`)"""
 from __future__ import annotations
 
 import asyncio
@@ -26,9 +26,9 @@ def main(argv=None):
     except PackError as e:
         raise SystemExit(f"Pack error: {e}")
     store = Store(settings.data_dir / "quest_state.json")
-    llm = LLM(pack, settings.ollama_url, settings.model)
+    llm = LLM(pack, settings.base_url, settings.model, settings.api_key)
     app = QuestApp(pack, settings, store, llm)
-    logging.info("Pack: %s | model: %s | mode: %s", pack.meta["title"], settings.model, "DELIVER" if settings.deliver else "SERVE")
+    logging.info("Pack: %s | model: %s | mode: SERVE", pack.meta["title"], settings.model)
     asyncio.run(app.run())
 
 

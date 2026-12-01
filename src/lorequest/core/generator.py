@@ -5,7 +5,7 @@ HOW IT WORKS (read this first)
 The naive idea is "ask the model to write the whole pack.yaml". With small local models that is fragile:
 YAML is sensitive to indentation and quoting, and one wrong space breaks the file. So this module splits the job:
 
-  1. The MODEL only produces small JSON objects. Ollama can constrain decoding to a JSON schema
+  1. The MODEL only produces small JSON objects. OpenAI-style APIs can constrain decoding to a JSON schema
      (structured outputs), so the syntax is valid by construction.
   2. The CODE checks the content of every object (lengths, option count, the hero's name, ...).
      If something is wrong, the validator's message is sent back to the model ("repair loop", up to 3 attempts).
@@ -153,7 +153,6 @@ LANG: dict[str, dict] = {
             "unknown_command": "No such command, <<HERO>>. The story is not over.",
             "non_text": "Only words, <<HERO>>.",
             "not_started": "Not yet, <<HERO>>.",
-            "recipient_waiting": "Noted, <<HERO>>. The story opens at the appointed hour.",
             "resumed": "The thread was lost, but it is tied again. Carry on.",
             "resumed_free": "Back again. Speak, <<HERO>>.",
             "hint_free": "There are no hints after the story ends.",
@@ -204,7 +203,6 @@ LANG: dict[str, dict] = {
             "unknown_command": "Нет такой команды, <<HERO>>. История ещё не окончена.",
             "non_text": "Только слова, <<HERO>>.",
             "not_started": "Ещё не время, <<HERO>>.",
-            "recipient_waiting": "Принято, <<HERO>>. История откроется в назначенный час.",
             "resumed": "Нить оборвалась, но её связали заново. Продолжим.",
             "resumed_free": "Снова здесь. Говори, <<HERO>>.",
             "hint_free": "После конца истории подсказок нет.",
@@ -222,7 +220,7 @@ LANG: dict[str, dict] = {
 
 
 # ---------------------------------------------------------------------------------------------------------
-# JSON schemas given to Ollama (`format`): the server forces the answer to match them.
+# JSON schemas given to the model (`response_format`): the server forces the answer to match them.
 # Counts (outline length, options count) are checked again in code because not every backend honours min/max.
 # ---------------------------------------------------------------------------------------------------------
 def _str() -> dict:
@@ -519,7 +517,7 @@ async def ask_json(llm: LLM, system: str, user: str, schema: dict, validate: Cal
         # first try a bit creative, later tries are more conservative
         raw = await llm.chat_json(system, messages, schema, temperature=0.8 if attempt == 1 else 0.4)
         if raw is None:
-            raise GenerationError("Ollama did not answer (is it running, and is the model name correct?)")
+            raise GenerationError("the model API did not answer (is the model name correct?)")
         try:
             data = json.loads(raw)
             error = validate(data)
@@ -544,7 +542,7 @@ async def ask_text(llm: LLM, system: str, user: str, what: str, cancelled: Calla
         raise GenerationCancelled("cancelled")
     raw = await llm.chat_text(system, [{"role": "user", "content": user}], think=think)
     if raw is None:
-        raise GenerationError(f"{what}: Ollama did not answer (is it running, and is the model name correct?)")
+        raise GenerationError(f"{what}: the model API did not answer (is it running, and is the model name correct?)")
     text = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
     return text[:2500]
 

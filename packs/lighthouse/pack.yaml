@@ -57,7 +57,6 @@ ui:
   unknown_command: "The Keeper knows no such command, traveler. The story is not over."
   non_text: "The Keeper reads only words, traveler."
   not_started: "The Keeper is not ready yet, traveler."
-  recipient_waiting: "The Keeper has noted you, traveler. The door opens at the appointed hour."
   resumed: "The thread snapped, but the Keeper tied it again. Carry on."
   resumed_free: "The Keeper is back. Speak, traveler."
   hint_free: "The hints belonged to the story, traveler. It has ended."

@@ -1,6 +1,6 @@
-"""Compare Ollama models on the same player moves (same prompts and checks as in the bot).
+"""Compare OpenAI-compatible models on the same player moves (same prompts and checks as in the bot).
 
-    python tools/eval_models.py --pack packs/lighthouse qwen3:8b gemma3:12b
+    python tools/eval_models.py --pack packs/lighthouse --url http://localhost:11434/v1 --api-key sk-test gpt-4o-mini gpt-4
 Output: eval_results.md (replies side by side, timings, fallback rate). Judge the answers blind.
 """
 import argparse
@@ -19,8 +19,8 @@ FALLBACK = "<<FALLBACK>>"
 CUSTOM_MOVES = ["do nothing", "blow everything up", "ask politely what is going on", "run away"]
 
 
-async def run_model(pack: Pack, model: str, url: str, cases):
-    llm = LLM(pack, url, model)
+async def run_model(pack: Pack, model: str, url: str, api_key: str, cases):
+    llm = LLM(pack, url, model, api_key)
     await llm.ping()  # warm-up: loading the model into memory must not be counted in the timings
     rows = []
     for loc, label, choice, custom in cases:
@@ -40,8 +40,10 @@ async def run_model(pack: Pack, model: str, url: str, cases):
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default="packs/lighthouse")
-    ap.add_argument("--url", default="http://localhost:11434")
-    ap.add_argument("--custom", nargs="*", default=CUSTOM_MOVES, help="free-text moves to try")
+    ap.add_argument("--url", default="http://localhost:11434/v1",
+                    help="base URL of an OpenAI-compatible API (default LM Studio address)")
+    ap.add_argument("--api-key", default="",
+                    help="API key if required (local backends often don't need one)")
     ap.add_argument("models", nargs="+")
     a = ap.parse_args()
     pack = Pack.load(a.pack)
@@ -49,7 +51,7 @@ async def main():
     for loc in pack.locations:
         cases += [(loc, f"option {i}", o, False) for i, o in enumerate(loc.options, 1)]
         cases += [(loc, "custom", m, True) for m in a.custom]
-    results = {m: await run_model(pack, m, a.url, cases) for m in a.models}
+    results = {m: await run_model(pack, m, a.url, args.api_key, cases) for m in a.models}
 
     lines = ["# Model comparison\n"]
     for m, rows in results.items():

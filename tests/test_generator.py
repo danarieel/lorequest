@@ -1,4 +1,4 @@
-"""Checks for the pack generator (no Ollama needed): python tests/test_generator.py"""
+"""Checks for the pack generator (no model API needed): python tests/test_generator.py"""
 import asyncio
 import copy
 import sys
@@ -170,34 +170,32 @@ def test_markup_from_the_model_is_neutralised():
 
 
 def test_chat_json_http_layer():
-    """The real LLM.chat_json against a tiny fake Ollama: sends `format`, and retries without `think` on HTTP 400."""
+    """The real LLM.chat_json against a tiny fake OpenAI-compatible API: posts /chat/completions with response_format."""
     seen = []
 
     async def handler(request):
         payload = await request.json()
         seen.append(payload)
-        if "think" in payload:
-            return web.json_response({"error": "model does not support think"}, status=400)
-        return web.json_response({"message": {"content": '{"ok": true}'}})
+        return web.json_response({"choices": [{"message": {"content": '{"ok": true}'}}]})
 
     async def go():
         app = web.Application()
-        app.router.add_post("/api/chat", handler)
+        app.router.add_post("/v1/chat/completions", handler)
         runner = web.AppRunner(app)
         await runner.setup()
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
         try:
-            llm = LLM(Pack.load(ROOT / "packs/template"), f"http://127.0.0.1:{port}", "fake-model")
+            llm = LLM(Pack.load(ROOT / "packs/template"), f"http://127.0.0.1:{port}/v1", "fake-model", "sk-test")
             schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
             return await llm.chat_json("sys", [{"role": "user", "content": "hi"}], schema)
         finally:
             await runner.cleanup()
 
     assert run(go()) == '{"ok": true}'
-    assert seen[0]["format"]["type"] == "object" and seen[0]["messages"][0]["content"] == "sys"
-    assert len(seen) == 2 and "think" not in seen[1]                    # retried without `think`
+    assert seen[0]["response_format"]["type"] == "json_object" and seen[0]["messages"][0]["content"] == "sys"
+    assert seen[0]["model"] == "fake-model"
 
 
 def test_input_normalisation_is_shared_by_bot_and_cli():

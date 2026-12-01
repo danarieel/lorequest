@@ -5,7 +5,7 @@ description = "Telegram quests with a local LLM: scripted plot, generated commen
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["aiogram>=3.4,<4", "aiohttp>=3.9", "apscheduler>=3.10,<4", "pyyaml>=6"]
+dependencies = ["aiogram>=3.4,<4", "aiohttp>=3.9", "pyyaml>=6"]
 
 [project.scripts]
 lorequest = "lorequest.__main__:main"

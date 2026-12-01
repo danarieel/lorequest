@@ -1,4 +1,4 @@
-"""Launcher: `python bot.py [--pack packs/lighthouse] [--deliver] [--reset]`.
+"""Launcher: `python bot.py [--pack packs/lighthouse] [--reset]`.
 
 Adds `src/` to the import path so the project runs straight from a clone, without installing it.
 (After `pip install -e .` the same thing is available as `python -m lorequest` or the `lorequest` command.)

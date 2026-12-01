@@ -21,7 +21,7 @@ REQUIRED = {
     "ui": (
         "intro", "start_button", "press_start", "waiting_confirm", "confirm_prompt", "confirm_prompt_final",
         "confirm_placeholder", "choice_placeholder", "unknown_command", "non_text", "not_started",
-        "recipient_waiting", "resumed", "resumed_free", "hint_free", "hint_early", "hint_empty", "hint_format",
+        "resumed", "resumed_free", "hint_free", "hint_early", "hint_empty", "hint_format",
         "comment_format", "bridge_format", "fallback_reply", "next_phrases",
     ),
     "final": ("text",),

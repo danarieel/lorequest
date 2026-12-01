@@ -1,4 +1,4 @@
-"""Telegram layer: aiogram handlers, FSM, keyboards, scheduled delivery."""
+"""Telegram layer: aiogram handlers, FSM, keyboards."""
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +18,6 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup,
                            ReplyKeyboardRemove)
 from aiogram.utils.chat_action import ChatActionSender
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from ..config import Settings
 from ..core.generator import (MAX_SCENES, MIN_SCENES, GenerationCancelled, GenerationError, GenRequest, generate_pack,
@@ -79,7 +78,6 @@ class QuestApp:
         self.ui = pack.ui
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
-        self.scheduler = AsyncIOScheduler()
         self.history: dict[int, list[dict]] = {}
         self.used_facts: list[str] = []
         self._gen_lock = asyncio.Lock()   # one generation at a time: it keeps the GPU busy for minutes
@@ -98,14 +96,12 @@ class QuestApp:
             return False
         if s.access == "anyone" or uid == s.owner_id:
             return True
-        if s.deliver and uid == s.recipient_id:
-            return True  # the delivery recipient always needs access
         return s.access == "list" and uid in s.allowed_ids
 
     def switch_pack(self, pack: Pack):
         """Make `pack` the active quest of the bot (for everyone; a pack per user is on the roadmap)."""
         self.pack, self.ui = pack, pack.ui
-        self.llm = LLM(pack, self.s.ollama_url, self.s.model)
+        self.llm = LLM(pack, self.s.base_url, self.s.model, self.s.api_key)
         self._bag.clear()
         self._last_phrase = None
 
@@ -147,12 +143,6 @@ class QuestApp:
         await self.enter_stage(state, chat_id, self.pack.first.id)
         await state.update_data(custom=False, started=False, next_action=None, choices=[], hint_level=0, secret=False)
         await self.bot.send_message(chat_id, self.ui["intro"], reply_markup=self.kb_start())
-
-    async def launch(self, chat_id: int):
-        ctx = self.dp.fsm.resolve_context(self.bot, chat_id, chat_id)
-        await self.begin(chat_id, ctx)
-        if self.s.deliver:  # only scheduled delivery marks the quest as sent
-            self.store.update(launched=True)
 
     async def send_image(self, chat_id: int, name: str | None):
         """Send an image from the pack folder; a missing file is simply skipped."""
@@ -319,20 +309,6 @@ class QuestApp:
 
         @dp.message(Command("start"))
         async def start_cmd(message: types.Message, state: FSMContext):
-            uid, s = message.from_user.id, self.s
-            # delivery mode, recipient: before launch time we only acknowledge; afterwards we never reset a running quest
-            # (Telegram does not let a bot message someone who never pressed Start)
-            if s.deliver and uid == s.recipient_id and uid != s.owner_id:
-                if datetime.now() < s.launch_at:
-                    verdict = t(s.operator_language, "id_match" if uid == s.recipient_id else "id_mismatch")
-                    await self.notify_owner(t(s.operator_language, "recipient_started", uid=uid,
-                                              configured=s.recipient_id, verdict=verdict))
-                    await message.answer(self.ui["recipient_waiting"])
-                    return
-                stage = self.store.stage(uid)
-                if stage:
-                    await self.resume(message.chat.id, state, stage)
-                    return
             await state.clear()
             await self.begin(message.chat.id, state)
 
@@ -563,42 +539,20 @@ class QuestApp:
                 self._cancel.discard(chat_id)
                 await state.clear()
 
-    # ---------- operator and scheduling ----------
+    # ---------- operator notifications ----------
     async def notify_owner(self, text: str):
+        """Send a message to the owner (if owner_id is configured)."""
+        if not self.s.owner_id:
+            return
         try:
             await self.bot.send_message(self.s.owner_id, text)
         except Exception:
             log.exception("Could not notify the owner")
 
-    async def fire_job(self):
-        s, lang = self.s, self.s.operator_language
-        pid = s.recipient_id
-        if not pid or pid == s.owner_id:
-            await self.notify_owner(t(lang, "no_recipient"))
-            return
-        if self.store.load().get("launched"):
-            log.info("Quest was already sent, nothing to do")
-            return
-        for attempt in range(1, 7):
-            try:
-                await self.launch(pid)
-                await self.notify_owner(t(lang, "sent_ok"))
-                return
-            except Exception as e:
-                log.exception("Sending the quest, attempt %s", attempt)
-                err = str(e).lower()
-                if "forbidden" in err or "chat not found" in err:
-                    await self.notify_owner(t(lang, "forbidden"))
-                    return
-                await asyncio.sleep(30)
-        await self.notify_owner(t(lang, "failed"))
-
     async def run(self):
         try:
             await self._run()
         finally:
-            if self.scheduler.running:
-                self.scheduler.shutdown(wait=False)
             await self.bot.session.close()
 
     async def check_token(self):
@@ -615,42 +569,14 @@ class QuestApp:
         log.info("Telegram bot: @%s (id %s), token from %s", me.username, me.id, s.token_source)
 
     async def _run(self):
-        s, lang, pack = self.s, self.s.operator_language, self.pack
+        s, lang = self.s, self.s.operator_language
         await self.check_token()
         if s.reset:
             self.store.reset()
             log.info("Saved progress removed (--reset)")
         model_ok = await self.llm.wait_ready() and await self.llm.ping()
         if not model_ok:
-            log.error("Ollama is not responding or the model is not found: %s", s.model)
+            log.error("Model API is not responding or the model is not found: %s", s.model)
             await self.notify_owner(t(lang, "model_down", model=s.model))
-
-        if not s.deliver:
-            log.info("SERVE mode (access: %s). Open the bot in Telegram and press /start.", s.access)
-        else:
-            log.info("DELIVER mode: launch at %s, recipient %s", s.launch_at, s.recipient_id)
-            need = pack.required_images()
-            missing = [n for n in need if not (pack.root / n).exists()]
-            problems = []
-            if s.recipient_id in (0, s.owner_id):
-                problems.append(t(lang, "p_recipient"))
-            if not model_ok:
-                problems.append(t(lang, "p_model"))
-            if missing:
-                problems.append(t(lang, "p_images", names=", ".join(missing)))
-            common = dict(when=f"{s.launch_at:%Y-%m-%d %H:%M}", recipient=s.recipient_id, model=s.model)
-            if problems:
-                await self.notify_owner(t(lang, "deliver_problem", problems="; ".join(problems), **common))
-            else:
-                await self.notify_owner(t(lang, "deliver_ok", have=len(need) - len(missing), need=len(need), **common))
-            self.scheduler.start()
-            if datetime.now() < s.launch_at:
-                # nothing can be "already sent" before launch time: clean traces of old test runs
-                self.store.forget_user(s.recipient_id)
-                self.store.update(launched=False)
-                self.scheduler.add_job(self.fire_job, "date", run_date=s.launch_at, misfire_grace_time=6 * 3600)
-            elif not self.store.load().get("launched"):
-                await self.fire_job()  # the bot was started after launch time and the quest never went out
-
-        # in normal mode messages queued during downtime are dropped; in delivery mode they are processed
-        await self.dp.start_polling(self.bot, drop_pending_updates=not s.deliver)
+        log.info("SERVE mode (access: %s). Open the bot in Telegram and press /start.", s.access)
+        await self.dp.start_polling(self.bot, drop_pending_updates=True)
