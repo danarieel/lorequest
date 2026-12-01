@@ -51,7 +51,7 @@ async def main():
     for loc in pack.locations:
         cases += [(loc, f"option {i}", o, False) for i, o in enumerate(loc.options, 1)]
         cases += [(loc, "custom", m, True) for m in a.custom]
-    results = {m: await run_model(pack, m, a.url, args.api_key, cases) for m in a.models}
+    results = {m: await run_model(pack, m, a.url, a.api_key, cases) for m in a.models}
 
     lines = ["# Model comparison\n"]
     for m, rows in results.items():
