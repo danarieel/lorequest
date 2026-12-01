@@ -38,6 +38,15 @@ class Store:
         packs[str(uid)] = pack_id
         self.update(packs=packs)
 
+    def lang(self, uid: int) -> str | None:
+        """Preferred story language of the user (chosen at start, en/ru)."""
+        return self.load().get("langs", {}).get(str(uid))
+
+    def set_lang(self, uid: int, lang: str):
+        langs = self.load().get("langs", {})
+        langs[str(uid)] = lang
+        self.update(langs=langs)
+
     def forget_user(self, uid: int):
         stages = {k: v for k, v in self.load().get("stages", {}).items() if k != str(uid)}
         self.update(stages=stages)

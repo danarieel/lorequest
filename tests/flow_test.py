@@ -65,8 +65,14 @@ def make_app(pack_dir, tmp, access="owner", allowed=frozenset(), registry=None, 
     async def fake_ask(messages, fallback, validate=True):
         return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
 
+    async def fake_chat_text(system, messages, think=True, temperature=0.7, num_predict=6000, timeout=900):
+        return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
+
     llm.ask = fake_ask
-    return QuestApp(pack, s, Store(Path(tmp) / "state.json"), llm, registry=registry), pack
+    llm.chat_text = fake_chat_text
+    app = QuestApp(pack, s, Store(Path(tmp) / "state.json"), llm, registry=registry)
+    app.store.set_lang(OWNER, "en")   # default language so /start goes straight to the quest (tests)
+    return app, pack
 
 
 async def run_pack(pack_dir, secret_phrase):
@@ -126,9 +132,9 @@ async def run_pack(pack_dir, secret_phrase):
                 entities=[types.MessageEntity(type="bot_command", offset=0, length=6)]))
             await app2.dp.feed_update(app2.bot, u)
             check(bool(OUT) == expect, f"access={access}: user {uid} {'is allowed' if expect else 'is ignored'}")
-
         print(f"== {pack_dir}: secret ending and restart")
         app.store.reset()
+        app.store.set_lang(OWNER, "en")   # reset() drops the file: restore the default language
         await say("/start"); await say(pack.ui["start_button"])
         for loc in pack.locations[:-1]:
             await say("1"); await say(button())

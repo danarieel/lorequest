@@ -39,6 +39,7 @@ TONES = {
 class Q(StatesGroup):
     playing = State()
     free = State()
+    lang = State()      # choosing the story language at the start (en/ru)
 
 
 class Create(StatesGroup):
@@ -129,6 +130,32 @@ class QuestApp:
         return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.next_phrase())]], resize_keyboard=True,
                                    one_time_keyboard=True, input_field_placeholder=self.ui["confirm_placeholder"])
 
+    def kb_lang(self) -> InlineKeyboardMarkup:
+        """Language picker for the player (en / ru)."""
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="English", callback_data="lang:en"),
+            InlineKeyboardButton(text="Русский", callback_data="lang:ru"),
+        ]])
+
+    def kb_menu(self) -> InlineKeyboardMarkup:
+        """Small player menu shown at the start / after the final: play, create own story, change language."""
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=self.ui["start_button"], callback_data="go:start")],
+            [InlineKeyboardButton(text="📜 Create your own story / Создать свою историю", callback_data="go:create")],
+            [InlineKeyboardButton(text="🌐 Language / Язык", callback_data="go:lang")],
+        ])
+    def kb_menu(self) -> InlineKeyboardMarkup:
+        """Small player menu shown at the start / after the final: play, create own story, change language."""
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=self.ui["start_button"], callback_data="go:start")],
+            [InlineKeyboardButton(text="📜 Create your own story / Создать свою историю", callback_data="go:create")],
+            [InlineKeyboardButton(text="🌐 Language / Язык", callback_data="go:lang")],
+        ])
+
+    def kb_free(self) -> InlineKeyboardMarkup:
+        """Inline button in free chat: restart the quest (no admin /start needed to exit)."""
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")]])
+
     # ---------- stages ----------
     async def enter_stage(self, state: FSMContext, uid: int, stage: str):
         if stage == FREE:
@@ -137,6 +164,12 @@ class QuestApp:
             await state.set_state(Q.playing)
             await state.update_data(stage=stage)
         self.store.save_stage(uid, stage)
+
+    async def ask_language(self, chat_id: int, state: FSMContext):
+        """Ask the player for their story language (en/ru) before the story starts."""
+        await state.set_state(Q.lang)
+        await self.bot.send_message(chat_id, t(self.s.operator_language, "lang_choose"),
+                                   reply_markup=self.kb_lang())
 
     async def begin(self, chat_id: int, state: FSMContext):
         self.history.pop(chat_id, None)
@@ -187,7 +220,7 @@ class QuestApp:
                 await asyncio.sleep(3)
         await self.send_image(chat_id, self.pack.final.get("image"))
         prefix = (self.pack.secret.get("final_prefix", "") if secret and self.pack.secret else "")
-        await self.bot.send_message(chat_id, prefix + self.pack.final["text"], reply_markup=ReplyKeyboardRemove())
+        await self.bot.send_message(chat_id, prefix + self.pack.final["text"], reply_markup=self.kb_free())
         await self.enter_stage(state, chat_id, FREE)
 
     async def resume(self, chat_id: int, state: FSMContext, stage: str, pressed_next: bool = False):
@@ -297,9 +330,13 @@ class QuestApp:
         hist = self.history.setdefault(message.chat.id, [])
         hist.append({"role": "user", "content": text})
         recent = [dict(m) for m in hist[-8:]]
-        recent[-1]["content"] += "\n" + (self.pack.free_chat.get("prompt") or "")  # the instruction goes into the request only, not into the history
+        free_prompt = self.pack.free_chat.get("prompt") or ""
+        if recent and recent[-1]["role"] == "user":
+            recent[-1]["content"] += "\n" + free_prompt  # the instruction goes into the request only, not into the history
         async with ChatActionSender.typing(bot=self.bot, chat_id=message.chat.id):
-            ai = await self.llm.ask(recent, fallback=self.ui["fallback_reply"], validate=False)
+            # the ending deserves a real monologue, not the game-style short answer: give the model room and a free-chat prompt
+            ai = await self.llm.chat_text(free_prompt, recent, think=True, temperature=0.7, num_predict=800)
+        ai = self.llm.clean(ai) if ai else self.ui["fallback_reply"]
         hist.append({"role": "assistant", "content": ai})
         await message.answer(html.escape(ai))
 
@@ -310,6 +347,10 @@ class QuestApp:
         @dp.message(Command("start"))
         async def start_cmd(message: types.Message, state: FSMContext):
             await state.clear()
+            lang = self.store.lang(message.from_user.id)
+            if not lang:
+                await self.ask_language(message.chat.id, state)
+                return
             await self.begin(message.chat.id, state)
 
         @dp.message(Command("hint"))
@@ -322,7 +363,35 @@ class QuestApp:
             else:
                 await message.answer(self.ui["hint_early"])
 
+        @dp.message(Command("lang"))
+        async def lang_cmd(message: types.Message, state: FSMContext):
+            await state.clear()
+            await self.ask_language(message.chat.id, state)
+
+        @dp.callback_query(Q.lang, F.data.startswith("lang:"))
+        async def lang_pick(cb: types.CallbackQuery, state: FSMContext):
+            await self.bot.answer_callback_query(cb.id)
+            lang = cb.data[5:]  # "en" or "ru"
+            await state.update_data(lang=lang)
+            self.store.set_lang(cb.from_user.id, lang)
+            await state.set_state(None)
+            await self.begin(cb.message.chat.id, state)
+
         self._register_create()  # /create must be registered BEFORE the generic text handlers below
+
+        @dp.callback_query(F.data.startswith("go:"))
+        async def go_pick(cb: types.CallbackQuery, state: FSMContext):
+            await self.bot.answer_callback_query(cb.id)
+            action = cb.data[3:]
+            if action == "start":
+                await self.start_cmd(cb.message, state)
+            elif action == "create":
+                await self.create_cmd(cb.message, state)
+            elif action == "lang":
+                await self.lang_cmd(cb.message, state)
+            elif action == "restart":
+                # free chat is an infinite mode: offer an instant restart without admin commands
+                await self.start_cmd(cb.message, state)
 
         @dp.message(Q.playing, F.text)
         async def playing(message: types.Message, state: FSMContext):
