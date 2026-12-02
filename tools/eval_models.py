@@ -26,11 +26,11 @@ async def run_model(pack: Pack, model: str, url: str, api_key: str, cases):
     for loc, label, choice, custom in cases:
         t0 = time.time()
         prompt = pack.prompts["comment"].format(context=loc.context, choice=choice, instruction=loc.instruction,
-                                                reminder=pack.prompts["reminder"])
+                                                reminder=pack.prompts["reminder"], hero="traveler")
         ai = await llm.ask([{"role": "user", "content": prompt}], fallback=FALLBACK)
         bridge = None
         if custom and loc.bridge_premise:
-            bp = pack.prompts["bridge"].format(choice=choice, premise=loc.bridge_premise)
+            bp = pack.prompts["bridge"].format(choice=choice, premise=loc.bridge_premise, hero="traveler")
             bridge = await llm.ask([{"role": "user", "content": bp}], fallback=FALLBACK)
         rows.append((ai, bridge, time.time() - t0))
         print(f"[{model}] {loc.id} {label}: {rows[-1][2]:.1f}s{' FALLBACK' if ai == FALLBACK else ''}")

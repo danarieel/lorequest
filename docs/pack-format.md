@@ -8,7 +8,7 @@ Start from `packs/template/pack.yaml`: every key is commented there.
 |---|---|
 | `meta` | `id`, `title`, `language`, `description`. |
 | `persona` | `speaker_label` (shown before the model's comments), `system_prompt`, `fewshot` (list of `{user, assistant}` voice examples). |
-| `prompts` | Templates. `comment`: `{context} {choice} {instruction} {reminder}`. `bridge`: `{choice} {premise}`. `verdict`: `{steps}`. `reminder`: appended to every request. |
+| `prompts` | Templates. `comment`: `{context} {choice} {instruction} {reminder} {hero}`. `bridge`: `{choice} {premise} {hero}`. `verdict`: `{steps} {hero}`. `reminder`: appended to every request (it may address the player by the hero's name). |
 | `ui` | Every string the engine can show the player (so the whole bot stays in the persona's voice). `next_phrases` are shuffled labels for the "continue" button. |
 | `locations` | Ordered list. Each: `id`, `title`, `body`, `question`, 2-5 `options`, `custom_label`, `custom_prompt`, `context`, `instruction`, `fallback`, optional `image` (a FILE NAME next to `pack.yaml`) and `image_prompt` (a text prompt for an image generator, not used by the bot); every location except the last needs `bridge_premise`. |
 | `facts` | Verified trivia: `{triggers: [...], text}`. The **code** attaches a fact when a trigger occurs in the player's choice, so the model never has to recall trivia (see `ui.fact_footnote`). |

@@ -14,6 +14,7 @@ from aiogram.exceptions import TelegramForbiddenError  # noqa: E402
 
 import gen_fakes  # noqa: E402
 from lorequest.bot.app import FREE, Q, QuestApp  # noqa: E402
+from lorequest.bot.messages import t  # noqa: E402
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.config import Settings  # noqa: E402
 from lorequest.core.llm import LLM  # noqa: E402
@@ -106,7 +107,8 @@ async def run_pack(pack_dir, secret_phrase):
         OUT.clear()
         first = pack.first
         check(not OUT, "the bot writes nothing before /start")
-        await say("/start"); check(sent(pack.ui["intro"][:12]), "/start starts the quest")
+        await say("/start"); check(sent(t("en", "ask_name")), "/start asks the hero's name")
+        await say("Alex"); check(sent(pack.ui["intro"][:12]), "the hero's name starts the quest")
         await say("/start", age=3600); check(not OUT, "a stale /start is ignored")
         await say("1"); check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
         await say(pack.ui["start_button"]); check(sent(first.title), "the start button opens the first location")
@@ -145,7 +147,7 @@ async def run_pack(pack_dir, secret_phrase):
         print(f"== {pack_dir}: secret ending and restart")
         app.store.reset()
         app.store.set_lang(OWNER, "en")   # reset() drops the file: restore the default language
-        await say("/start"); await say(pack.ui["start_button"])
+        await say("/start"); await say("Alex"); await say(pack.ui["start_button"])
         for loc in pack.locations[:-1]:
             await say("1"); await say(button())
         await say(secret_phrase)

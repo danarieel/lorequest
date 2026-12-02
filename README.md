@@ -43,7 +43,7 @@ lorequest/
 │       ├── app.py            хендлеры aiogram, FSM, клавиатуры, планировщик
 │       └── messages.py       сообщения оператору и диалога /create (en/ru)
 ├── packs/
-│   ├── lighthouse/           демо-пак «The Last Light»
+│   ├── lighthouse/           демо-пак «Последний свет»
 │   ├── template/             шаблон с комментариями
 │   └── generated/            результат /create (в .gitignore)
 ├── docs/pack-format.md       справочник по формату pack.yaml
@@ -97,7 +97,9 @@ python bot.py
 python bot.py --reset                  # стереть сохранённый прогресс
 ```
 
-Откройте бота в Telegram и нажмите `/start`. Приоритет настроек: `.env` > переменные окружения > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
+Откройте бота в Telegram и нажмите `/start`. Бот спросит имя героя (можно нажать кнопку с вашим Telegram-именем) и дальше будет обращаться к нему в истории. Приоритет настроек: `.env` > переменные окружения > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
+
+**О слабом моделе.** Модель пишет только комментарии рассказчика, но на слабом (маленьком локальном) моделе эти тексты могут получаться несвязными, повторяющимися или не по тону. Перед игрой проверьте модель: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, а для своих квестов — более сильную модель или более строгие промпты (см. `docs/pack-format.md`). Если модель не отвечает, бот подставляет авторские заготовки, и игра продолжается без разрушений сюжета.
 
 ### Как создать свой квест
 
@@ -200,7 +202,7 @@ lorequest/
 │       ├── app.py            aiogram handlers, FSM, keyboards, scheduler
 │       └── messages.py       operator and /create dialog messages (en/ru)
 ├── packs/
-│   ├── lighthouse/           demo pack "The Last Light"
+│   ├── lighthouse/           demo pack «Последний свет» (The Last Light)
 │   ├── template/             commented template
 │   └── generated/            output of /create (git-ignored)
 ├── docs/pack-format.md       reference for the pack.yaml format
@@ -252,7 +254,11 @@ python bot.py --pack packs/my_world    # your own pack
 python bot.py --reset                  # wipe saved progress
 ```
 
-Open the bot in Telegram and press `/start`. Precedence of settings: `.env` > environment variables > `config.json` > defaults. Logs: `data/bot.log`.
+Open the bot in Telegram and press `/start`. The bot asks for the hero's name (tap your Telegram name or type another one) and then addresses the player by it. Precedence of settings: `.env` > environment variables > `config.json` > defaults. Logs: `data/bot.log`.
+
+**On a weak model.** The model writes only the narrator's comments, but on a small local model those texts can come out incoherent, repetitive or off-tone. Test the model before playing: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, and for your own quests use a stronger model or stricter prompts (see `docs/pack-format.md`). If the model does not answer, the bot substitutes authored fallbacks, and the story continues without breaking.
+
+Also: the demo pack is short and authored; the narrator's replies vary (they are model output) but the scenes themselves are fixed by the pack.
 
 ### Create your own quest
 

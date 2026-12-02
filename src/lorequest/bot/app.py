@@ -40,6 +40,7 @@ class Q(StatesGroup):
     playing = State()
     free = State()
     lang = State()      # choosing the story language at the start (en/ru)
+    name = State()      # asking the hero's name at the start (before the story begins)
 
 
 class Create(StatesGroup):
@@ -137,6 +138,13 @@ class QuestApp:
             InlineKeyboardButton(text="Русский", callback_data="lang:ru"),
         ]])
 
+    def kb_name(self, own: str = "") -> ReplyKeyboardMarkup | None:
+        """Keyboard with the Telegram first name offered as a ready button for the hero's name."""
+        own = normalize_hero(own) or ""
+        if not own:
+            return None
+        return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=own)]], resize_keyboard=True, one_time_keyboard=True)
+
     def kb_menu(self) -> InlineKeyboardMarkup:
         """Small player menu shown at the start / after the final: play, create own story, change language."""
         return InlineKeyboardMarkup(inline_keyboard=[
@@ -174,11 +182,24 @@ class QuestApp:
         await self.bot.send_message(chat_id, t(self.s.operator_language, "lang_choose"),
                                    reply_markup=self.kb_lang())
 
-    async def begin(self, chat_id: int, state: FSMContext):
+    async def begin(self, chat_id: int, state: FSMContext, hero: str | None = None):
+        """Start a fresh story: intro text + the start button. `hero` is the name the narrator will address."""
         self.history.pop(chat_id, None)
+        if hero is None:
+            hero = (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
+        self.llm.required = (hero or "traveler").lower()   # the narrator addresses the player by the hero's name
         await self.enter_stage(state, chat_id, self.pack.first.id)
-        await state.update_data(custom=False, started=False, next_action=None, choices=[], hint_level=0, secret=False)
+        await state.update_data(hero=hero, custom=False, started=False, next_action=None, choices=[], hint_level=0, secret=False)
         await self.bot.send_message(chat_id, self.ui["intro"], reply_markup=self.kb_start())
+
+    async def ask_hero(self, chat_id: int, state: FSMContext, own: str = ""):
+        """Ask the hero's name before the story begins (the narrator addresses the player by it)."""
+        await state.set_state(Q.name)
+        await self.bot.send_message(chat_id, t(self.s.operator_language, "ask_name"), reply_markup=self.kb_name(own))
+
+    async def _hero(self, state: FSMContext, chat_id: int) -> str:
+        """The hero's name of the player: from the FSM, from the store, or a fallback."""
+        return (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
 
     async def send_image(self, chat_id: int, name: str | None):
         """Send an image from the pack folder; a missing file is simply skipped."""
@@ -197,11 +218,11 @@ class QuestApp:
         await self.send_image(chat_id, loc.image)
         await self.bot.send_message(chat_id, loc.render(), reply_markup=self.kb_choices(loc))
 
-    async def make_verdict(self, chat_id: int, choices: list[str]) -> str:
+    async def make_verdict(self, chat_id: int, choices: list[str], hero: str) -> str:
         if len(choices) < 2 or not self.pack.final.get("verdict", {}).get("enabled", True):
             return ""
         steps = "\n".join(f"{i}) {c}" for i, c in enumerate(choices, 1))
-        prompt = self.pack.prompts["verdict"].format(steps=steps)
+        prompt = self.pack.prompts["verdict"].format(steps=steps, hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             return await self.llm.ask([{"role": "user", "content": prompt}], fallback="")
 
@@ -215,7 +236,7 @@ class QuestApp:
         data = await state.get_data()
         secret = data.get("secret", False)
         if not secret:
-            verdict = await self.make_verdict(chat_id, data.get("choices", []))
+            verdict = await self.make_verdict(chat_id, data.get("choices", []), await self._hero(state, chat_id))
             if verdict:
                 fmt = self.pack.final.get("verdict", {}).get("format", "⚖️ <i>{verdict}</i>")
                 await self.bot.send_message(chat_id, fmt.format(verdict=html.escape(verdict)),
@@ -252,6 +273,7 @@ class QuestApp:
         raw = message.text.strip()[:300]  # limit: long input must not bloat the model context
         chat_id = message.chat.id
         ui, pack = self.ui, self.pack
+        hero = await self._hero(state, chat_id)
 
         # the secret ending, on its own location
         if pack.secret and loc.id == pack.secret["location"] and not data.get("next_action") and pack.is_secret(raw):
@@ -292,7 +314,7 @@ class QuestApp:
         await state.update_data(custom=False, choices=[*data.get("choices", []), choice[:120]])
 
         prompt = pack.prompts["comment"].format(
-            context=loc.context, choice=choice, instruction=loc.instruction, reminder=pack.prompts["reminder"])
+            context=loc.context, choice=choice, instruction=loc.instruction, reminder=pack.prompts["reminder"], hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback)
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
@@ -304,7 +326,7 @@ class QuestApp:
 
         # a free-text move may break the logic (an explosion, doing nothing): the bridge explains the way to the next scene
         if is_custom and loc.bridge_premise:
-            bridge_prompt = pack.prompts["bridge"].format(choice=choice, premise=loc.bridge_premise)
+            bridge_prompt = pack.prompts["bridge"].format(choice=choice, premise=loc.bridge_premise, hero=hero)
             async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
                 bridge = await self.llm.ask([{"role": "user", "content": bridge_prompt}], fallback="")
             if bridge:
@@ -324,7 +346,7 @@ class QuestApp:
         await state.update_data(hint_level=level + 1)
         await message.answer(self.ui["hint_format"].format(text=html.escape(self.pack.hints[level])))
 
-    async def on_free_chat(self, message: types.Message):
+    async def on_free_chat(self, message: types.Message, state: FSMContext):
         text = message.text.strip()[:600]
         egg = self.pack.find_egg(text, None)
         if egg:
@@ -333,7 +355,7 @@ class QuestApp:
         hist = self.history.setdefault(message.chat.id, [])
         hist.append({"role": "user", "content": text})
         recent = [dict(m) for m in hist[-8:]]
-        free_prompt = self.pack.free_chat.get("prompt") or ""
+        free_prompt = (self.pack.free_chat.get("prompt") or "").format(hero=await self._hero(state, message.chat.id))
         if recent and recent[-1]["role"] == "user":
             recent[-1]["content"] += "\n" + free_prompt  # the instruction goes into the request only, not into the history
         async with ChatActionSender.typing(bot=self.bot, chat_id=message.chat.id):
@@ -354,6 +376,18 @@ class QuestApp:
             if not lang:
                 await self.ask_language(message.chat.id, state)
                 return
+            await self.ask_hero(message.chat.id, state, own=message.from_user.first_name or "")
+
+        @dp.message(Q.name, F.text)
+        async def hero_name(message: types.Message, state: FSMContext):
+            """The player names the hero; the narrator addresses the player by this name from now on."""
+            lang = self.s.operator_language
+            hero = normalize_hero(message.text) or normalize_hero(getattr(message.from_user, "first_name", "") or "")
+            if not hero:
+                await message.answer(t(lang, "bad_name"))
+                return
+            await state.update_data(hero=hero)
+            self.store.set_name(message.from_user.id, hero)
             await self.begin(message.chat.id, state)
 
         @dp.message(Command("hint"))
@@ -378,7 +412,7 @@ class QuestApp:
             await state.update_data(lang=lang)
             self.store.set_lang(cb.from_user.id, lang)
             await state.set_state(None)
-            await self.begin(cb.message.chat.id, state)
+            await self.ask_hero(cb.message.chat.id, state, own=cb.from_user.first_name or "")
 
         self._register_create()  # /create must be registered BEFORE the generic text handlers below
 
@@ -416,8 +450,8 @@ class QuestApp:
             await self.on_choice(message, state)
 
         @dp.message(Q.free, F.text)
-        async def free(message: types.Message):
-            await self.on_free_chat(message)
+        async def free(message: types.Message, state: FSMContext):
+            await self.on_free_chat(message, state)
 
         @dp.message(StateFilter(None), F.text)
         async def restore(message: types.Message, state: FSMContext):
@@ -484,7 +518,10 @@ class QuestApp:
                 return
             self.switch_pack(pack)
             await state.clear()
-            await self.begin(chat_id, state)
+            if cb.data[3:].startswith("generated/"):  # a pack made by /create already knows its hero
+                await self.begin(chat_id, state)
+            else:
+                await self.ask_hero(chat_id, state, own=cb.from_user.first_name or "")
 
         @dp.message(Command("create"))
         async def create_cmd(message: types.Message, state: FSMContext):

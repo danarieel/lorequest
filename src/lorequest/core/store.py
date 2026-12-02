@@ -47,9 +47,20 @@ class Store:
         langs[str(uid)] = lang
         self.update(langs=langs)
 
+    def name(self, uid: int) -> str | None:
+        """The hero's name of the user (asked at the start, used in the narrator's prompts)."""
+        return self.load().get("names", {}).get(str(uid))
+
+    def set_name(self, uid: int, name: str):
+        names = self.load().get("names", {})
+        names[str(uid)] = name
+        self.update(names=names)
+
     def forget_user(self, uid: int):
-        stages = {k: v for k, v in self.load().get("stages", {}).items() if k != str(uid)}
-        self.update(stages=stages)
+        data = self.load()
+        data["stages"] = {k: v for k, v in (data.get("stages") or {}).items() if k != str(uid)}
+        data["names"] = {k: v for k, v in (data.get("names") or {}).items() if k != str(uid)}
+        self.update(data)
 
     def reset(self):
         if self.path.exists():
