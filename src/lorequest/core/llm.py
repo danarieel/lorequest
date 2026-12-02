@@ -16,11 +16,15 @@ _CJK_RE = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
 
 
 class LLM:
-    def __init__(self, pack: Pack, base_url: str, model: str, api_key: str = ""):
+    def __init__(self, pack: Pack, base_url: str, model: str, api_key: str = "", reviewer_model: str = ""):
         self.pack = pack
         self.base = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
+        # An optional second model that only judges / rewrites (the writer keeps `model`).
+        # An optional second model that only judges / rewrites (the writer keeps `model`).
+        self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key, reviewer_model)
+        self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key)
         v = pack.validation
         self.required = (v.get("required_substring") or "").lower()
         self.forbidden = [re.compile(p, re.I) for p in v.get("forbidden_patterns", [])]

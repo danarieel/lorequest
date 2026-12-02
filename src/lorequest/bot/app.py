@@ -103,9 +103,10 @@ class QuestApp:
     def switch_pack(self, pack: Pack):
         """Make `pack` the active quest of the bot (for everyone; a pack per user is on the roadmap)."""
         self.pack, self.ui = pack, pack.ui
-        self.llm = LLM(pack, self.s.base_url, self.s.model, self.s.api_key)
+        self.llm = LLM(pack, self.s.base_url, self.s.model, self.s.api_key, self.s.review_model)
         self._bag.clear()
         self._last_phrase = None
+
 
     # ---------- keyboards ----------
     def kb_choices(self, loc: Location) -> ReplyKeyboardMarkup:
@@ -152,13 +153,7 @@ class QuestApp:
             [InlineKeyboardButton(text="📜 Create your own story / Создать свою историю", callback_data="go:create")],
             [InlineKeyboardButton(text="🌐 Language / Язык", callback_data="go:lang")],
         ])
-    def kb_menu(self) -> InlineKeyboardMarkup:
-        """Small player menu shown at the start / after the final: play, create own story, change language."""
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=self.ui["start_button"], callback_data="go:start")],
-            [InlineKeyboardButton(text="📜 Create your own story / Создать свою историю", callback_data="go:create")],
-            [InlineKeyboardButton(text="🌐 Language / Язык", callback_data="go:lang")],
-        ])
+
 
     def kb_free(self) -> InlineKeyboardMarkup:
         """Inline buttons in free chat: change the test model, or restart the quest (no admin /start needed to exit)."""

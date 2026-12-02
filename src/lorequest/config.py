@@ -24,6 +24,7 @@ class Settings:
     data_dir: Path
     create: str = "allowed"                       # who may use /create: "owner" | "allowed" | "off"
     generated_dir: Path = Path("packs/generated")  # where /create saves new packs
+    review_model: str = ""                       # optional second model for judging / rewriting (empty = the writer model)
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
@@ -67,6 +68,7 @@ def load_settings(argv=None) -> Settings:
     if not token:
         raise SystemExit("TELEGRAM_TOKEN is not set (put it into .env, see .env.example)")
     model, _ = pick("OPENAI_MODEL")
+    review_model, _ = pick("OPENAI_REVIEW_MODEL")
     base_url, _ = pick("OPENAI_BASE_URL")
     api_key, _ = pick("OPENAI_API_KEY")
     if cfg["access"] not in ("owner", "list", "anyone"):
@@ -79,6 +81,7 @@ def load_settings(argv=None) -> Settings:
         model=model or cfg.get("model") or "gpt-4o-mini",
         base_url=(base_url or cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/"),
         api_key=api_key or cfg.get("api_key", ""),
+        review_model=review_model or cfg.get("review_model") or "",
         reset=args.reset,
         access=cfg["access"],
         allowed_ids=frozenset(int(i) for i in cfg["allowed_ids"]),
