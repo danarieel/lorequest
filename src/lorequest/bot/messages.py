@@ -38,6 +38,8 @@ MESSAGES = {
         "free_entered": "The Keeper is back. Speak, traveler. (/back to the story if you ever want)",
         "free_ask": "The Keeper looks at you. What do you say?",
         "free_back": "Back to the story",
+        "model_set": "Model: {model}",
+        "model_down": "⚠️ The model API is not responding or model «{model}» was not found. Replies will use fallbacks.",
     },
     "ru": {
         "model_down": "⚠️ API модели не отвечает или модель «{model}» не найдена. Ответы будут заготовками.",
@@ -76,6 +78,8 @@ MESSAGES = {
         "free_entered": "Хранитель вернулся. Говорите, путник. (/back к истории, если захотите)",
         "free_ask": "Хранитель пристально смотрит на вас. Что вы скажете?",
         "free_back": "К истории",
+        "model_set": "Модель: {model}",
+        "model_down": "⚠️ API модели не отвечает или модель «{model}» не найдена. Ответы будут заготовками.",
     },
 }
 

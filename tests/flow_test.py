@@ -81,15 +81,21 @@ async def run_pack(pack_dir, secret_phrase):
         app, pack = make_app(pack_dir, tmp)
         n = 0
 
-        async def say(text, uid=OWNER, age=0):
+        async def say(text, uid=OWNER, age=0, callback=None):
             nonlocal n
             n += 1
             OUT.clear()
             date = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=age)
-            ents = [types.MessageEntity(type="bot_command", offset=0, length=len(text.split()[0]))] if text.startswith("/") else None
-            u = types.Update(update_id=n, message=types.Message(
-                message_id=n, date=date, chat=types.Chat(id=uid, type="private"),
-                from_user=types.User(id=uid, is_bot=False, first_name="T"), text=text, entities=ents))
+            if callback:
+                msg = types.Message(message_id=n, date=date, chat=types.Chat(id=uid, type="private"),
+                                    from_user=types.User(id=uid, is_bot=False, first_name="T"), text="x")
+                u = types.Update(update_id=n, callback_query=types.CallbackQuery(
+                    id=str(n), from_user=types.User(id=uid, is_bot=False, first_name="T"), chat_instance="c", message=msg, data=callback))
+            else:
+                ents = [types.MessageEntity(type="bot_command", offset=0, length=len(text.split()[0]))] if text.startswith("/") else None
+                u = types.Update(update_id=n, message=types.Message(
+                    message_id=n, date=date, chat=types.Chat(id=uid, type="private"),
+                    from_user=types.User(id=uid, is_bot=False, first_name="T"), text=text, entities=ents))
             await app.dp.feed_update(app.bot, u)
 
         def button():
@@ -117,9 +123,13 @@ async def run_pack(pack_dir, secret_phrase):
                 check(any(t.startswith(pack.ui["bridge_format"][:2]) for _, _, t, _ in OUT), f"{loc.id}: a free-text move produces a bridge")
         await say(button())
         check(sent(pack.final["text"][:20]), "regular final scene")
-        check(any("verdict" in str(t).lower() or "verdict" in t.lower() for _, _, t, _ in OUT), "a verdict precedes the final")
+        check(any(("Вердикт" in t) or ("verdict" in str(t).lower()) for _, _, t, _ in OUT), "a verdict precedes the final")
         await say("/hint"); check(sent(pack.ui["hint_free"]), "no hints in free chat")
         await say("hello"); check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
+        OUT.clear()
+        await say("", callback="go:model:openrouter/free")
+        check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
+        check(app.s.model == "openrouter/free", "the chosen test model was applied to the LLM")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),

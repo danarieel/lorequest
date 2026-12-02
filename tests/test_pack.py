@@ -33,8 +33,8 @@ def test_render_has_custom_option():
 def test_secret_and_eggs():
     pack = Pack.load(ROOT / "packs/lighthouse")
     assert pack.is_secret("Let there be light!") and pack.is_secret("  LET THERE BE LIGHT ")
-    assert "Not yet" in pack.find_egg("let there be light", "landing")   # before the secret location: a hint
-    assert "Words that old" in pack.find_egg("let there be light", None)  # after the final: an easter egg
+    assert "Ещё не время" in pack.find_egg("let there be light", "landing")   # before the secret location: a hint
+    assert "Слова такие старые" in pack.find_egg("let there be light", None)  # after the final: an easter egg
     assert pack.find_egg("Who are you?!", "landing")
     assert pack.find_egg("something unrelated", "landing") is None
 

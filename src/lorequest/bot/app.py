@@ -153,8 +153,11 @@ class QuestApp:
         ])
 
     def kb_free(self) -> InlineKeyboardMarkup:
-        """Inline button in free chat: restart the quest (no admin /start needed to exit)."""
-        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")]])
+        """Inline buttons in free chat: change the test model, or restart the quest (no admin /start needed to exit)."""
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🔍 Модель: {self.s.model}", callback_data=f"go:model:{self.s.model}")],
+            [InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")],
+        ])
 
     # ---------- stages ----------
     async def enter_stage(self, state: FSMContext, uid: int, stage: str):
@@ -392,6 +395,13 @@ class QuestApp:
             elif action == "restart":
                 # free chat is an infinite mode: offer an instant restart without admin commands
                 await self.start_cmd(cb.message, state)
+            elif action.startswith("model:"):
+                # choose the model used for the story / free chat (a testing switch in the bot UI)
+                model = action[len("model:"):]
+                if model:
+                    self.s.model = model
+                    self.switch_pack(self.pack)   # re-creates the LLM bound to the chosen model
+                    await cb.message.answer(t(self.s.operator_language, "model_set", model=model))
 
         @dp.message(Q.playing, F.text)
         async def playing(message: types.Message, state: FSMContext):
