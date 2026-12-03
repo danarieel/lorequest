@@ -376,6 +376,9 @@ class QuestApp:
         @dp.message(Q.name, F.text)
         async def hero_name(message: types.Message, state: FSMContext):
             """The player names the hero; the narrator addresses the player by this name from now on."""
+            if message.text.startswith("/"):  # commands inside the quest are not player input
+                await message.answer(self.ui["unknown_command"])
+                return
             lang = self.s.operator_language
             hero = normalize_hero(message.text) or normalize_hero(getattr(message.from_user, "first_name", "") or "")
             if not hero:
@@ -537,6 +540,9 @@ class QuestApp:
 
         @dp.message(Create.topic, F.text)
         async def create_topic(message: types.Message, state: FSMContext):
+            if message.text.startswith("/"):
+                await message.answer(self.ui["unknown_command"])
+                return
             topic = normalize_topic(message.text)
             if topic is None:
                 await message.answer(T("create_bad_topic"))
@@ -548,6 +554,9 @@ class QuestApp:
 
         @dp.message(Create.tone, F.text)
         async def create_tone(message: types.Message, state: FSMContext):
+            if message.text.startswith("/"):
+                await message.answer(self.ui["unknown_command"])
+                return
             answer = message.text.strip().lower()
             if answer in tone_by_label:
                 tone = tone_by_label[answer]
@@ -563,6 +572,9 @@ class QuestApp:
 
         @dp.message(Create.count, F.text)
         async def create_count(message: types.Message, state: FSMContext):
+            if message.text.startswith("/"):
+                await message.answer(self.ui["unknown_command"])
+                return
             raw = message.text.strip()
             if not raw.isdigit() or not MIN_SCENES <= int(raw) <= MAX_SCENES:
                 await message.answer(T("create_bad_count", lo=MIN_SCENES, hi=MAX_SCENES))
@@ -574,6 +586,9 @@ class QuestApp:
 
         @dp.message(Create.hero, F.text)
         async def create_hero(message: types.Message, state: FSMContext):
+            if message.text.startswith("/"):
+                await message.answer(self.ui["unknown_command"])
+                return
             hero = normalize_hero(message.text)  # letters/digits/space/hyphen only (goes into prompts and HTML)
             if hero is None:
                 await message.answer(T("create_bad_hero"))
@@ -588,6 +603,9 @@ class QuestApp:
 
         @dp.message(Create.confirm, F.text)
         async def create_confirm(message: types.Message, state: FSMContext):
+            if message.text.startswith("/"):
+                await message.answer(self.ui["unknown_command"])
+                return
             answer = message.text.strip().lower()
             if answer in {T("create_btn_go").lower(), "generate", "генерировать"}:
                 await self._run_create(message, state)
