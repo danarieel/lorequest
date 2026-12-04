@@ -23,5 +23,7 @@ jobs:
         run: python tests/test_pack.py
       - name: Pack generator
         run: python tests/test_generator.py
+      - name: Regression tests
+        run: python tests/test_regressions.py
       - name: End-to-end flow (Telegram and the model are mocked)
         run: python tests/flow_test.py
