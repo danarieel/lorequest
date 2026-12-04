@@ -107,8 +107,7 @@ async def run_pack(pack_dir, secret_phrase):
         OUT.clear()
         first = pack.first
         check(not OUT, "the bot writes nothing before /start")
-        await say("/start"); check(sent(t("en", "ask_name")), "/start asks the hero's name")
-        await say("Alex"); check(sent(pack.ui["intro"][:12]), "the hero's name starts the quest")
+        await say("/start"); check(sent(pack.ui["intro"][:12]), "/start auto-uses Telegram name and starts the quest")
         await say("/start", age=3600); check(not OUT, "a stale /start is ignored")
         await say("1"); check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
         await say(pack.ui["start_button"]); check(sent(first.title), "the start button opens the first location")

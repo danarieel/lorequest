@@ -173,7 +173,7 @@ class QuestApp:
             keyboard=[
                 [KeyboardButton(text=self.ui["start_button"])],
                 [KeyboardButton(text="📜 Создать историю / Create story"), KeyboardButton(text="▶️ Играть / Play")],
-                [KeyboardButton(text="🌐 Язык / Language")],
+                [KeyboardButton(text="🌐 Язык / Language"), KeyboardButton(text="✏️ Сменить имя / Change name")],
             ],
             resize_keyboard=True,
             one_time_keyboard=False,
@@ -405,7 +405,12 @@ class QuestApp:
             if not lang:
                 await self.ask_language(message.chat.id, state)
                 return
-            await self.ask_hero(message.chat.id, state, own=message.from_user.first_name or "")
+            # Auto-use Telegram first_name as hero name (skip manual input)
+            hero = normalize_hero(message.from_user.first_name or "traveler") or "traveler"
+            await state.update_data(hero=hero)
+            self.store.set_name(message.from_user.id, hero)
+            self.llm.required = hero.lower()
+            await self.begin(message.chat.id, state)
 
         @dp.message(Q.name, F.text)
         async def hero_name(message: types.Message, state: FSMContext):
@@ -420,6 +425,12 @@ class QuestApp:
                 return
             await state.update_data(hero=hero)
             self.store.set_name(message.from_user.id, hero)
+            self.llm.required = hero.lower()
+            # If we're in an active game, just confirm the change and return to the game
+            cur_state = await state.get_state()
+            if cur_state == Q.playing.state:
+                await message.answer(t(lang, "name_changed", name=hero), reply_markup=self.kb_main_menu())
+                return
             await self.begin(message.chat.id, state)
 
         @dp.message(Command("hint"))
@@ -512,6 +523,10 @@ class QuestApp:
         @dp.message(F.text.in_(["🌐 Язык / Language", "Language / Язык"]))
         async def menu_lang(message: types.Message, state: FSMContext):
             await self.lang_cmd(message, state)
+
+        @dp.message(F.text.in_(["✏️ Сменить имя / Change name"]))
+        async def menu_change_name(message: types.Message, state: FSMContext):
+            await self.ask_hero(message.chat.id, state, own=message.from_user.first_name or "")
 
         @dp.message(~F.text)
         async def non_text(message: types.Message):
