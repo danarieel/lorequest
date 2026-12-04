@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.vscode/
 # private packs, generated packs and generated art stay local
 packs/generated/
 packs_private/
