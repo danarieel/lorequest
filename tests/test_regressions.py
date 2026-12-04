@@ -25,7 +25,7 @@ def test_clean_normalizes_whitespace():
     pack = Pack.load(ROOT / "packs/lighthouse")
     llm = LLM(pack, "http://localhost/v1", "test-model")
 
-    assert llm.clean("  one   two\\n three  ") == "one two three"
+    assert llm.clean("  one   two\n three  ") == "one two three"
 
 
 def test_forget_user_removes_all_user_scoped_data_only():
