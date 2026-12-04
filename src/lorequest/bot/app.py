@@ -208,7 +208,6 @@ class QuestApp:
         self.history.pop(chat_id, None)
         if hero is None:
             hero = (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
-        self.llm.required = (hero or "traveler").lower()   # the narrator addresses the player by the hero's name
         await self.enter_stage(state, chat_id, self.pack.first.id)
         await state.update_data(hero=hero, custom=False, started=False, next_action=None, choices=[], hint_level=0, secret=False)
         await self.bot.send_message(chat_id, self.ui["intro"], reply_markup=self.kb_start())
@@ -424,7 +423,6 @@ class QuestApp:
                 return
             await state.update_data(hero=hero)
             self.store.set_name(message.from_user.id, hero)
-            self.llm.required = hero.lower()
             # If we're in an active game, just confirm the change and return to the game
             cur_state = await state.get_state()
             if cur_state == Q.playing.state:
