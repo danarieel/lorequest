@@ -2,6 +2,8 @@
 from pathlib import Path
 import tempfile
 import sys
+import os
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -9,6 +11,21 @@ sys.path.insert(0, str(ROOT / "src"))
 from lorequest.core.llm import LLM
 from lorequest.core.pack import Pack
 from lorequest.core.store import Store
+from lorequest.config import load_settings
+
+
+def test_security_sensitive_defaults_are_owner_only():
+    with tempfile.TemporaryDirectory() as tmp:
+        previous = Path.cwd()
+        try:
+            import os
+            os.chdir(tmp)
+            with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-token"}, clear=True):
+                settings = load_settings(["--config", "missing.json"])
+            assert settings.access == "owner"
+            assert settings.create == "owner"
+        finally:
+            os.chdir(previous)
 
 
 def test_reviewer_initialization_does_not_recurse():
