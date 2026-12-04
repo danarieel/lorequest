@@ -1,4 +1,5 @@
-"""Run: python bot.py --pack packs/lighthouse [--reset]   (or `python -m lorequest ...` after `pip install -e .`)"""
+"""Run: python bot.py [--pack packs/lighthouse] [--reset]   (or `python -m lorequest ...` after `pip install -e .`)
+If --pack is not provided, the bot starts in "menu only" mode (no active quest, only /create and /play)."""
 from __future__ import annotations
 
 import asyncio
@@ -21,14 +22,20 @@ def main(argv=None):
         handlers=[logging.StreamHandler(),
                   RotatingFileHandler(settings.data_dir / "bot.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")],
     )
-    try:
-        pack = Pack.load(settings.pack_dir)
-    except PackError as e:
-        raise SystemExit(f"Pack error: {e}")
+    pack = None
+    if settings.pack_dir:
+        try:
+            pack = Pack.load(settings.pack_dir)
+        except PackError as e:
+            raise SystemExit(f"Pack error: {e}")
     store = Store(settings.data_dir / "quest_state.json")
-    llm = LLM(pack, settings.base_url, settings.model, settings.api_key)
+    # LLM will be created when a pack is selected (or use a dummy for menu)
+    llm = LLM(pack, settings.base_url, settings.model, settings.api_key) if pack else None
     app = QuestApp(pack, settings, store, llm)
-    logging.info("Pack: %s | model: %s | mode: SERVE", pack.meta["title"], settings.model)
+    if pack:
+        logging.info("Pack: %s | model: %s | mode: SERVE", pack.meta["title"], settings.model)
+    else:
+        logging.info("No pack loaded (menu only) | model: %s | mode: SERVE", settings.model)
     asyncio.run(app.run())
 
 

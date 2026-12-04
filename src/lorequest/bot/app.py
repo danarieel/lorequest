@@ -75,10 +75,10 @@ class AccessMiddleware(BaseMiddleware):
 
 
 class QuestApp:
-    def __init__(self, pack: Pack, settings: Settings, store: Store, llm: LLM, bot: Bot | None = None,
+    def __init__(self, pack: Pack | None, settings: Settings, store: Store, llm: LLM | None, bot: Bot | None = None,
                  registry: PackRegistry | None = None):
         self.pack, self.s, self.store, self.llm = pack, settings, store, llm
-        self.ui = pack.ui
+        self.ui = pack.ui if pack else None
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
         self.history: dict[int, list[dict]] = {}
@@ -154,6 +154,31 @@ class QuestApp:
             [InlineKeyboardButton(text="📜 Create your own story / Создать свою историю", callback_data="go:create")],
             [InlineKeyboardButton(text="🌐 Language / Язык", callback_data="go:lang")],
         ])
+
+    def kb_main_menu(self) -> ReplyKeyboardMarkup:
+        """Persistent main menu with buttons for all main actions (always visible)."""
+        if not self.ui:
+            # Fallback when no pack is loaded
+            return ReplyKeyboardMarkup(
+                keyboard=[
+                    [KeyboardButton(text="📜 Создать историю / Create story")],
+                    [KeyboardButton(text="▶️ Играть / Play")],
+                    [KeyboardButton(text="🌐 Язык / Language")],
+                ],
+                resize_keyboard=True,
+                one_time_keyboard=False,
+                input_field_placeholder="Выберите действие..."
+            )
+        return ReplyKeyboardMarkup(
+            keyboard=[
+                [KeyboardButton(text=self.ui["start_button"])],
+                [KeyboardButton(text="📜 Создать историю / Create story"), KeyboardButton(text="▶️ Играть / Play")],
+                [KeyboardButton(text="🌐 Язык / Language")],
+            ],
+            resize_keyboard=True,
+            one_time_keyboard=False,
+            input_field_placeholder=self.ui["choice_placeholder"]
+        )
 
 
     def kb_free(self) -> InlineKeyboardMarkup:
@@ -368,6 +393,14 @@ class QuestApp:
         @dp.message(Command("start"))
         async def start_cmd(message: types.Message, state: FSMContext):
             await state.clear()
+            if not self.pack:
+                # No pack loaded: show main menu
+                lang = self.store.lang(message.from_user.id) or self.s.operator_language
+                await message.answer(
+                    t(lang, "menu_welcome"),
+                    reply_markup=self.kb_main_menu()
+                )
+                return
             lang = self.store.lang(message.from_user.id)
             if not lang:
                 await self.ask_language(message.chat.id, state)
@@ -467,6 +500,19 @@ class QuestApp:
                 return
             await self.resume(message.chat.id, state, stage, pressed_next=message.text in self.ui["next_phrases"])
 
+        # Persistent menu button handlers (work in any state)
+        @dp.message(F.text.in_(["📜 Создать историю / Create story", "Create your own story / Создать свою историю"]))
+        async def menu_create(message: types.Message, state: FSMContext):
+            await self.create_cmd(message, state)
+
+        @dp.message(F.text.in_(["▶️ Играть / Play", "Play"]))
+        async def menu_play(message: types.Message, state: FSMContext):
+            await self.play_cmd(message)
+
+        @dp.message(F.text.in_(["🌐 Язык / Language", "Language / Язык"]))
+        async def menu_lang(message: types.Message, state: FSMContext):
+            await self.lang_cmd(message, state)
+
         @dp.message(~F.text)
         async def non_text(message: types.Message):
             await message.answer(self.ui["non_text"])
@@ -484,7 +530,7 @@ class QuestApp:
         return uid is not None and (uid == self.s.owner_id or (self.s.create == "allowed" and self.is_allowed(uid)))
 
     def kb_packs(self) -> InlineKeyboardMarkup:
-        current = self.registry.id_of(self.pack.root)
+        current = self.registry.id_of(self.pack.root) if self.pack else None
         rows = [[InlineKeyboardButton(text=("★ " if p.id == current else "") + p.title, callback_data=f"pk:{p.id}")]
                 for p in self.registry.list() if len(p.id.encode()) <= 60]  # Telegram limits callback data to 64 bytes
         return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -656,8 +702,16 @@ class QuestApp:
                 except Exception:  # e.g. "message is not modified": progress display must never stop the generation
                     pass
 
+            # Create LLM for generation if not exists (e.g. when no pack is loaded)
+            gen_llm = self.llm
+            if gen_llm is None:
+                gen_llm = LLM(
+                    Pack.load(self.s.generated_dir.parent / "template"),  # dummy pack for validation
+                    self.s.base_url, self.s.model, self.s.api_key, self.s.review_model
+                )
+
             try:
-                folder = await generate_pack(self.llm, req, self.s.generated_dir, progress,
+                folder = await generate_pack(gen_llm, req, self.s.generated_dir, progress,
                                              cancelled=lambda: chat_id in self._cancel)
             except GenerationCancelled:
                 await message.answer(t(lang, "create_cancelled"))
