@@ -1,6 +1,6 @@
 {
   "owner_id": 0,
-  "access": "anyone",
-  "create": "allowed",
+  "access": "owner",
+  "create": "owner",
   "operator_language": "en"
 }
