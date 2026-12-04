@@ -190,7 +190,8 @@ async def run_create():
                                                                     from_user=user, text=text, entities=ents))
             await a.dp.feed_update(a.bot, u)
 
-        await say("/create"); check(sent("What should the quest be about") and sent("Example"), "/create explains how to describe the topic")
+        await say("/create"); check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
+        await say("", callback="lang:en"); check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
         await say("x"); check(sent("3-200 characters"), "a too short topic is rejected")
         await say("create me a quest about a haunted lighthouse")
         check(sent("Pick a genre") and any(kb and "Horror" in kb for _, _, _, kb in OUT), "the genre is asked with buttons")
@@ -229,7 +230,7 @@ async def run_create():
             app2, _ = make_app("packs/template", tmp, access=access, create="allowed")
             app2.s.create = policy
             await say("/create", uid=uid, application=app2)
-            check(sent("What should the quest be about") == expect, f"create={policy}, access={access}: user {uid} {'may' if expect else 'may not'} use /create")
+            check(sent("Choose the story language") == expect, f"create={policy}, access={access}: user {uid} {'may' if expect else 'may not'} use /create")
 
 
 def run():

@@ -99,16 +99,16 @@ class GenRequest:
     scenes: int                # number of locations
     hero: str                  # how the narrator addresses the player
     tone: str | None = None    # optional genre/mood in English ("horror", "mystery", ...)
+    language: str | None = None  # story language: "ru" or "en" (auto-detected from topic if None)
     careful: bool = True       # True: plan -> write -> review (slow, better); False: write only (fast)
+
+    def __post_init__(self):
+        if self.language is None:
+            self.language = "ru" if re.search(r"[А-Яа-яЁё]", self.topic) else "en"
 
     @property
     def theme(self) -> str:
         return extract_theme(self.topic)
-
-    @property
-    def language(self) -> str:
-        """Output language is taken from the topic: any Cyrillic letter means Russian, otherwise English."""
-        return "ru" if re.search(r"[А-Яа-яЁё]", self.topic) else "en"
 
 
 # ---------------------------------------------------------------------------------------------------------

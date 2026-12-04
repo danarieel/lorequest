@@ -45,6 +45,7 @@ class Q(StatesGroup):
 
 class Create(StatesGroup):
     """States of the /create dialog (collecting the data for a generated pack)."""
+    lang = State()       # waiting for the story language (en/ru)
     topic = State()      # waiting for the quest topic
     tone = State()       # waiting for the genre (optional)
     count = State()      # waiting for the number of scenes
@@ -426,7 +427,13 @@ class QuestApp:
                 await self.lang_cmd(cb.message, state)
             elif action == "restart":
                 # free chat is an infinite mode: offer an instant restart without admin commands
-                await self.start_cmd(cb.message, state)
+                # cb.message.from_user is the bot, but cb.from_user is the actual user who pressed the button
+                await state.clear()
+                lang = self.store.lang(cb.from_user.id)
+                if not lang:
+                    await self.ask_language(cb.message.chat.id, state)
+                    return
+                await self.ask_hero(cb.message.chat.id, state, own=cb.from_user.first_name or "")
             elif action.startswith("model:"):
                 # choose the model used for the story / free chat (a testing switch in the bot UI)
                 model = action[len("model:"):]
@@ -526,8 +533,16 @@ class QuestApp:
             if not self.can_create(message.from_user.id):
                 await message.answer(T("create_denied"))
                 return
-            await state.set_state(Create.topic)  # note: an unfinished quest stays saved and resumes later
-            await message.answer(T("create_ask_topic"), reply_markup=ReplyKeyboardRemove())
+            await state.set_state(Create.lang)
+            await message.answer(T("create_ask_lang"), reply_markup=self.kb_lang())
+
+        @dp.callback_query(Create.lang, F.data.startswith("lang:"))
+        async def create_lang_pick(cb: types.CallbackQuery, state: FSMContext):
+            await self.bot.answer_callback_query(cb.id)
+            lang = cb.data[5:]  # "en" or "ru"
+            await state.update_data(lang=lang)
+            await state.set_state(Create.topic)
+            await cb.message.answer(t(lang, "create_ask_topic"), reply_markup=ReplyKeyboardRemove())
 
         @dp.message(Command("cancel"), StateFilter(Create))
         async def create_cancel(message: types.Message, state: FSMContext):
@@ -622,9 +637,10 @@ class QuestApp:
 
     async def _run_create(self, message: types.Message, state: FSMContext):
         """Run the generation for the collected answers and report progress by editing one status message."""
-        lang, chat_id = self.s.operator_language, message.chat.id
         data = await state.get_data()
-        req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"], tone=data.get("tone"))
+        lang = data.get("lang") or self.s.operator_language
+        chat_id = message.chat.id
+        req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"], tone=data.get("tone"), language=lang)
         await state.set_state(Create.working)
         if self._gen_lock.locked():
             await message.answer(t(lang, "create_queue"), reply_markup=ReplyKeyboardRemove())
