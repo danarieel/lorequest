@@ -13,22 +13,22 @@ class Settings:
     token: str
     owner_id: int
     model: str
-    base_url: str          # OpenAI-compatible API base URL (e.g. https://api.openai.com/v1)
-    api_key: str           # Bearer token for the API
+    base_url: str
+    api_key: str
     reset: bool
-    access: str            # "owner" | "list" | "anyone"
+    access: str
     allowed_ids: frozenset[int]
     token_source: str
     operator_language: str
     pack_dir: Path
     data_dir: Path
-    create: str = "allowed"                       # who may use /create: "owner" | "allowed" | "off"
-    generated_dir: Path = Path("packs/generated")  # where /create saves new packs
-    review_model: str = ""                       # optional second model for judging / rewriting (empty = the writer model)
+    create: str = "owner"
+    generated_dir: Path = Path("packs/generated")
+    review_model: str = ""
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
-    """Minimal .env parser (KEY=VALUE). utf-8-sig: Windows Notepad sometimes adds a BOM."""
+    """Minimal .env parser (KEY=VALUE). utf-8-sig handles a Windows BOM."""
     values: dict[str, str] = {}
     if path.exists():
         for line in path.read_text(encoding="utf-8-sig").splitlines():
@@ -51,12 +51,18 @@ def parse_args(argv=None):
 def load_settings(argv=None) -> Settings:
     args = parse_args(argv)
     dotenv = _read_dotenv(Path(".env"))
-    cfg = {"owner_id": 0, "operator_language": "en", "access": "anyone", "allowed_ids": [], "create": "allowed"}
+    cfg = {
+        "owner_id": 0,
+        "operator_language": "en",
+        "access": "owner",
+        "allowed_ids": [],
+        "create": "owner",
+    }
     cfg_path = Path(args.config)
     if cfg_path.exists():
         cfg.update(json.loads(cfg_path.read_text(encoding="utf-8-sig")))
-    # Precedence: .env in the project folder > environment variables > config.json > defaults.
-    # (So a stale variable set long ago with setx cannot override the token in .env.)
+
+    # .env > environment variables > config.json > defaults.
     def pick(key: str):
         if dotenv.get(key):
             return dotenv[key], ".env"
