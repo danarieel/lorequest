@@ -11,8 +11,8 @@ from .pack import Pack
 
 log = logging.getLogger("lorequest.llm")
 
-_EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-_CJK_RE = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
+_EMOJI_RE = re.compile("[\\U0001F300-\\U0001FAFF\\u2600-\\u27BF]")
+_CJK_RE = re.compile("[\\u3040-\\u30ff\\u4e00-\\u9fff]")
 
 
 class LLM:
@@ -21,9 +21,7 @@ class LLM:
         self.base = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
-        # An optional second model that only judges / rewrites (the writer keeps `model`).
-        # An optional second model that only judges / rewrites (the writer keeps `model`).
-        self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key, reviewer_model)
+        # The reviewer is a separate client without another reviewer, preventing recursion.
         self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key)
         v = pack.validation
         self.required = (v.get("required_substring") or "").lower()
@@ -34,16 +32,14 @@ class LLM:
         for pair in pack.persona.get("fewshot") or []:
             self.fewshot += [{"role": "user", "content": pair["user"]}, {"role": "assistant", "content": pair["assistant"]}]
 
-    # ---------- server state ----------
     async def wait_ready(self, timeout: int = 90) -> bool:
-        """Wait until the OpenAI-compatible endpoint responds (checks /v1/models)."""
+        """Wait until the OpenAI-compatible endpoint responds (checks /models)."""
         deadline = asyncio.get_running_loop().time() + timeout
         while asyncio.get_running_loop().time() < deadline:
             try:
-                headers = self._headers()
-                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as s:
-                    async with s.get(f"{self.base}/models", headers=headers) as r:
-                        if r.status in (200, 401, 403):  # endpoint is up (auth may fail later)
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
+                    async with session.get(f"{self.base}/models", headers=self._headers()) as response:
+                        if response.status in (200, 401, 403):
                             return True
             except Exception:
                 pass
@@ -51,35 +47,33 @@ class LLM:
         return False
 
     async def ping(self) -> bool:
-        """Warm the model up (load it into VRAM if applicable) and check that it exists."""
+        """Warm the model up and check that it exists."""
         return await self._call([{"role": "user", "content": "Say one word."}], 0.7) is not None
 
-    # ---------- requests ----------
     def _headers(self) -> dict:
-        h = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json"}
         if self.api_key:
-            h["Authorization"] = f"Bearer {self.api_key}"
-        return h
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
 
     async def _post_chat(self, payload: dict, timeout: int = 90) -> str | None:
-        """POST /chat/completions. Returns the message text, or None if the server is unavailable or refused."""
+        """POST /chat/completions. Return message text, or None on transport/API failure."""
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
-                async with session.post(f"{self.base}/chat/completions", json=payload, headers=self._headers()) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
+                async with session.post(f"{self.base}/chat/completions", json=payload, headers=self._headers()) as response:
+                    if response.status == 200:
+                        data = await response.json()
                         choices = data.get("choices") or []
                         if choices:
                             return choices[0].get("message", {}).get("content", "")
                         return ""
-                    body = await resp.text()
-                    log.error("LLM HTTP %s: %s", resp.status, body)
+                    log.error("LLM HTTP %s: %s", response.status, await response.text())
         except Exception:
             log.exception("LLM unavailable")
         return None
 
     async def _call(self, messages: list[dict], temperature: float) -> str | None:
-        """One in-character request: persona system prompt + few-shot + the given messages."""
+        """One in-character request: persona system prompt + few-shot + given messages."""
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": self.pack.persona["system_prompt"]}, *self.fewshot, *messages],
@@ -105,7 +99,7 @@ class LLM:
 
     async def chat_json(self, system: str, messages: list[dict], schema: dict, temperature: float = 0.7,
                         num_predict: int = 1800, timeout: int = 240) -> str | None:
-        """A request that must answer with JSON matching `schema` (OpenAI response_format)."""
+        """Request a JSON object; callers validate it against their schema."""
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, *messages],
@@ -117,11 +111,10 @@ class LLM:
         }
         return await self._post_chat(payload, timeout)
 
-    # ---------- reply checks ----------
     def clean(self, text: str) -> str:
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
         text = _EMOJI_RE.sub("", text).replace("*", "").replace("#", "")
-        text = re.sub(r"\s+", " ", text).strip()
+        text = re.sub(r"\\s+", " ", text).strip()
         if len(text) > self.max_chars:
             cut = text[: self.max_chars]
             end = max(cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
@@ -133,18 +126,18 @@ class LLM:
             len(text) >= 20
             and (not self.required or self.required in text.lower())
             and not (self.reject_cjk and _CJK_RE.search(text))
-            and not any(p.search(text) for p in self.forbidden)
+            and not any(pattern.search(text) for pattern in self.forbidden)
         )
 
     async def ask(self, messages: list[dict], fallback: str, validate: bool = True) -> str:
-        """Up to three attempts with decreasing temperature; if validation never passes, return the fallback."""
+        """Try up to three temperatures; use the authored fallback if validation fails."""
         if not validate:
             raw = await self._call(messages, 0.7)
             return self.clean(raw) if raw else fallback
         for temperature in (0.7, 0.5, 0.4):
             raw = await self._call(messages, temperature)
             if raw is None:
-                break  # server unavailable: retries are pointless
+                break
             text = self.clean(raw)
             if self.valid(text):
                 return text
