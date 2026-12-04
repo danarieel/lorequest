@@ -175,7 +175,16 @@ class Pack:
         return self.locations[i].id if i < len(self.locations) else "final"
 
     def image_path(self, name: str | None) -> Path | None:
-        return (self.root / name) if name else None
+        """Resolve an image only when it remains inside the pack directory."""
+        if not name:
+            return None
+        root = self.root.resolve()
+        path = (root / name).resolve()
+        try:
+            path.relative_to(root)
+        except ValueError:
+            return None
+        return path
 
     def required_images(self) -> list[str]:
         names = [loc.image for loc in self.locations if loc.image] + ([self.final["image"]] if self.final.get("image") else [])
