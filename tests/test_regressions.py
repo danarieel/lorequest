@@ -1,0 +1,56 @@
+"""Regression tests for bugs found during the repository audit."""
+from pathlib import Path
+import tempfile
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from lorequest.core.llm import LLM
+from lorequest.core.pack import Pack
+from lorequest.core.store import Store
+
+
+def test_reviewer_initialization_does_not_recurse():
+    pack = Pack.load(ROOT / "packs/lighthouse")
+    writer = LLM(pack, "http://localhost/v1", "writer-model", reviewer_model="reviewer-model")
+
+    assert writer.model == "writer-model"
+    assert writer.reviewer is not writer
+    assert writer.reviewer.model == "reviewer-model"
+    assert writer.reviewer.reviewer is writer.reviewer
+
+
+def test_clean_normalizes_whitespace():
+    pack = Pack.load(ROOT / "packs/lighthouse")
+    llm = LLM(pack, "http://localhost/v1", "test-model")
+
+    assert llm.clean("  one   two\\n three  ") == "one two three"
+
+
+def test_forget_user_removes_all_user_scoped_data_only():
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Store(Path(tmp) / "state.json")
+        for uid in (101, 202):
+            store.save_stage(uid, "landing")
+            store.set_pack(uid, "lighthouse")
+            store.set_lang(uid, "en")
+            store.set_name(uid, f"Hero {uid}")
+
+        store.forget_user(101)
+
+        assert store.stage(101) is None
+        assert store.pack_of(101) is None
+        assert store.lang(101) is None
+        assert store.name(101) is None
+        assert store.stage(202) == "landing"
+        assert store.pack_of(202) == "lighthouse"
+        assert store.lang(202) == "en"
+        assert store.name(202) == "Hero 202"
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok ", name)
