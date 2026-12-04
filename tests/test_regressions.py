@@ -55,6 +55,13 @@ def test_clean_normalizes_whitespace():
     assert llm.clean("  one   two\n three  ") == "one two three"
 
 
+def test_pack_image_paths_cannot_escape_pack_directory():
+    pack = Pack.load(ROOT / "packs/lighthouse")
+    assert pack.image_path("cover.png") == (ROOT / "packs/lighthouse" / "cover.png").resolve()
+    assert pack.image_path("../../.env") is None
+    assert pack.image_path(None) is None
+
+
 def test_forget_user_removes_all_user_scoped_data_only():
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(Path(tmp) / "state.json")
