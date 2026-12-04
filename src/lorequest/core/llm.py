@@ -114,7 +114,7 @@ class LLM:
     def clean(self, text: str) -> str:
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
         text = _EMOJI_RE.sub("", text).replace("*", "").replace("#", "")
-        text = re.sub(r"\\s+", " ", text).strip()
+        text = re.sub(r"\s+", " ", text).strip()
         if len(text) > self.max_chars:
             cut = text[: self.max_chars]
             end = max(cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
