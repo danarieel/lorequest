@@ -17,9 +17,9 @@ class Store:
             return {}
 
     def update(self, **kw):
-        d = self.load()
-        d.update(kw)
-        self.path.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+        data = self.load()
+        data.update(kw)
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def stage(self, uid: int) -> str | None:
         return self.load().get("stages", {}).get(str(uid))
@@ -57,10 +57,14 @@ class Store:
         self.update(names=names)
 
     def forget_user(self, uid: int):
+        """Remove every persisted field belonging to one user without affecting others."""
         data = self.load()
-        data["stages"] = {k: v for k, v in (data.get("stages") or {}).items() if k != str(uid)}
-        data["names"] = {k: v for k, v in (data.get("names") or {}).items() if k != str(uid)}
-        self.update(data)
+        user_key = str(uid)
+        for section in ("stages", "packs", "langs", "names"):
+            entries = data.get(section)
+            if isinstance(entries, dict):
+                entries.pop(user_key, None)
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def reset(self):
         if self.path.exists():
