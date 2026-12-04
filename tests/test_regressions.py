@@ -38,6 +38,16 @@ def test_reviewer_initialization_does_not_recurse():
     assert writer.reviewer.reviewer is writer.reviewer
 
 
+def test_player_validation_is_request_scoped():
+    pack = Pack.load(ROOT / "packs/lighthouse")
+    llm = LLM(pack, "http://localhost/v1", "test-model")
+    llm.required = ""
+
+    assert llm.valid("A sufficiently long reply addressed to Ada.", required_substring="Ada")
+    assert not llm.valid("A sufficiently long reply addressed to Ada.", required_substring="Bob")
+    assert llm.required == ""
+
+
 def test_clean_normalizes_whitespace():
     pack = Pack.load(ROOT / "packs/lighthouse")
     llm = LLM(pack, "http://localhost/v1", "test-model")
