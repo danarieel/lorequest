@@ -21,9 +21,7 @@ class LLM:
         self.base = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
-        # An optional second model that only judges / rewrites (the writer keeps `model`).
-        # An optional second model that only judges / rewrites (the writer keeps `model`).
-        self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key, reviewer_model)
+        # The reviewer must not recursively create another reviewer.
         self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key)
         v = pack.validation
         self.required = (v.get("required_substring") or "").lower()
@@ -72,8 +70,9 @@ class LLM:
                         if choices:
                             return choices[0].get("message", {}).get("content", "")
                         return ""
-                    body = await resp.text()
-                    log.error("LLM HTTP %s: %s", resp.status, body)
+                    # Provider error bodies may echo prompts, user data, or credentials.
+                    # Keep logs useful without persisting untrusted response content.
+                    log.error("LLM HTTP request failed (status=%s)", resp.status)
         except Exception:
             log.exception("LLM unavailable")
         return None
@@ -113,7 +112,14 @@ class LLM:
             "temperature": temperature,
             "top_p": 0.9,
             "max_tokens": num_predict,
-            "response_format": {"type": "json_object"},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "lorequest_response",
+                    "strict": True,
+                    "schema": schema,
+                },
+            },
         }
         return await self._post_chat(payload, timeout)
 
