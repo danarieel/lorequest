@@ -1,6 +1,7 @@
 """Boundary tests for untrusted LLM-generated quest structures."""
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from lorequest.core.generator import (  # noqa: E402
 from lorequest.core.generator import (  # noqa: E402
     GenRequest,
+    GenerationError,
+    ask_json,
     validate_frame,
     validate_review,
     validate_scene,
@@ -73,6 +76,29 @@ class GeneratedOutputValidationTests(unittest.TestCase):
         error = validate_scene(self.scene, self.request, 2)
 
         self.assertIn("must be empty", error)
+
+
+    def test_validation_errors_are_redacted_before_logging(self) -> None:
+        class FakeLLM:
+            async def chat_json(self, *args, **kwargs):
+                return "{}"
+
+        async def run() -> None:
+            with self.assertLogs("lorequest.generator", level="WARNING") as captured:
+                with self.assertRaises(GenerationError):
+                    await ask_json(
+                        FakeLLM(),
+                        "system",
+                        "synthetic input",
+                        {},
+                        lambda data: "invalid hero 1234567890",
+                        "synthetic test",
+                    )
+            output = "\\n".join(captured.output)
+            self.assertIn("[PHONE_REDACTED]", output)
+            self.assertNotIn("1234567890", output)
+
+        asyncio.run(run())
 
     def test_review_rejects_boolean_scene_index(self) -> None:
         data = {"ok": False, "issues": [{"scene": True, "problem": "Invalid scene index"}]}
