@@ -447,7 +447,7 @@ class QuestApp:
             if action == "start":
                 await self.start_cmd(cb.message, state)
             elif action == "create":
-                await self.start_create_dialog(cb.message, state)
+                await self.start_create_dialog(cb.message, state, user_id=cb.from_user.id)
             elif action == "lang":
                 await lang_cmd(cb.message, state)
             elif action == "restart":
@@ -506,9 +506,15 @@ class QuestApp:
         async def non_text(message: types.Message):
             await message.answer(self.ui["non_text"])
 
-    async def start_create_dialog(self, message: types.Message, state: FSMContext) -> None:
+    async def start_create_dialog(
+        self,
+        message: types.Message,
+        state: FSMContext,
+        user_id: int | None = None,
+    ) -> None:
         """Start the /create flow from a command, callback, or persistent menu."""
-        if not self.can_create(message.from_user.id):
+        requester_id = user_id if user_id is not None else message.from_user.id
+        if not self.can_create(requester_id):
             await message.answer(t(self.s.operator_language, "create_denied"))
             return
         await state.set_state(Create.lang)
