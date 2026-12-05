@@ -46,6 +46,7 @@ from .generator_prompts import (
 )
 from .llm import LLM
 from .pack import Pack, PackError
+from .redaction import redact_sensitive
 
 log = logging.getLogger("lorequest.generator")
 
@@ -244,7 +245,7 @@ async def ask_json(llm: LLM, system: str, user: str, schema: dict, validate: Cal
         if error is None:
             return data
         last_error = error
-        log.warning("%s: attempt %d rejected: %s", what, attempt, error)
+        log.warning("%s: attempt %d rejected: %s", what, attempt, redact_sensitive(error))
         # Feed the model its own answer and the exact complaint so it can fix just that.
         messages += [{"role": "assistant", "content": raw},
                      {"role": "user", "content": f"The validator rejected your JSON: {error}. "
@@ -457,7 +458,7 @@ async def generate_pack(llm: LLM, req: GenRequest, out_root: Path, progress: Pro
                 except GenerationCancelled:
                     raise
                 except GenerationError as e:  # keep the earlier valid version rather than fail the whole job
-                    log.warning("Could not fix scene %d: %s", i, e)
+                    log.warning("Could not fix scene %d: %s", i, redact_sensitive(e))
 
     # Final step: assemble, validate with the real Pack class, write, load back
     await note("save", n)
