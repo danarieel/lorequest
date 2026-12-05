@@ -49,10 +49,15 @@ def register_create_handlers(app: QuestApp) -> None:
 
     @dp.message(Command("play"))
     async def play_cmd(message: types.Message):
-        if not app.can_switch(message.from_user.id):
-            await message.answer(T("play_denied"))
-            return
-        await message.answer(T("play_choose"), reply_markup=app.kb_packs())
+        await app.start_play_menu(message)
+
+    @dp.message(F.text.in_(["📜 Создать историю / Create story", "Create your own story / Создать свою историю"]))
+    async def menu_create(message: types.Message, state: FSMContext):
+        await app.start_create_dialog(message, state)
+
+    @dp.message(F.text.in_(["▶️ Играть / Play", "Play"]))
+    async def menu_play(message: types.Message):
+        await app.start_play_menu(message)
 
     @dp.callback_query(F.data.startswith("pk:"))
     async def play_pick(cb: types.CallbackQuery, state: FSMContext):
@@ -75,11 +80,7 @@ def register_create_handlers(app: QuestApp) -> None:
 
     @dp.message(Command("create"))
     async def create_cmd(message: types.Message, state: FSMContext):
-        if not app.can_create(message.from_user.id):
-            await message.answer(T("create_denied"))
-            return
-        await state.set_state(Create.lang)
-        await message.answer(T("create_ask_lang"), reply_markup=app.kb_lang())
+        await app.start_create_dialog(message, state)
 
     @dp.callback_query(Create.lang, F.data.startswith("lang:"))
     async def create_lang_pick(cb: types.CallbackQuery, state: FSMContext):
