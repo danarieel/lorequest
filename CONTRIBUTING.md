@@ -7,7 +7,16 @@ Thanks for looking! A few ground rules keep the project small and predictable.
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python tests/test_pack.py && python tests/test_generator.py && python tests/flow_test.py   # must pass before you open a PR
+python tests/test_pack.py
+python tests/test_generator.py
+python tests/test_generator_prompts.py
+python tests/test_generator_validation.py
+python -m unittest discover -s tests -p "test_security.py" -v
+python -m unittest discover -s tests -p "test_bot_*.py" -v
+python tests/flow_test.py
+pip install -r requirements-dev.txt
+ruff check src tools tests
+pip-audit -r requirements.txt
 ```
 
 The tests need neither Telegram nor a model API (both are mocked), so they run anywhere and in CI.
@@ -17,7 +26,7 @@ The tests need neither Telegram nor a model API (both are mocked), so they run a
 - **New packs** (`packs/<name>/pack.yaml`): any language. Run `python bot.py --pack packs/<name>` once: the loader names every broken key.
   Keep shipped packs free of third-party art and of personal data (IDs, tokens, real names).
 - **Validators and guards** in `src/lorequest/core/llm.py` (per-pack options belong in `validation:` in the pack).
-- **Other LLM backends**: keep the `LLM.ask(messages, fallback, validate)` interface.
+- **Other LLM backends**: keep the `LLM.ask(messages, fallback, validate=True, required_substring=None)` interface.
 - **Docs and translations** of the README and `docs/pack-format.md`.
 
 ## Principles
@@ -29,7 +38,7 @@ The tests need neither Telegram nor a model API (both are mocked), so they run a
 ## Commit messages
 
 Conventional Commits, in English: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `ci:`, `chore:`
-(for example `feat: add pack generator` or `fix: prefer .env over environment variables`).
+(for example `feat: add pack generator` or `fix: prefer environment variables over .env`).
 
 ## Pull requests
 

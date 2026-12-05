@@ -2,11 +2,21 @@ name: tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -16,12 +26,48 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -r requirements.txt
-      - name: Smoke test (the launcher starts)
-        run: python bot.py --help
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile Python sources
+        run: python -m compileall -q src tools tests
+      - name: Security and persistence tests
+        run: python -m unittest discover -s tests -p "test_security.py" -v
       - name: Pack validation
         run: python tests/test_pack.py
       - name: Pack generator
         run: python tests/test_generator.py
+      - name: Generator prompt unit tests
+        run: python tests/test_generator_prompts.py
+      - name: Generator validation boundary tests
+        run: python tests/test_generator_validation.py
+      - name: Bot middleware and session tests
+        run: python -m unittest discover -s tests -p "test_bot_*.py" -v
       - name: End-to-end flow (Telegram and the model are mocked)
         run: python tests/flow_test.py
+      - name: CLI smoke tests
+        run: |
+          python bot.py --help
+          python tools/eval_models.py --help
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install runtime and quality dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Static analysis
+        run: ruff check src tools tests
+      - name: Dependency vulnerability audit
+        run: pip-audit -r requirements.txt

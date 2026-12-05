@@ -24,7 +24,7 @@
 | Генератор квестов `/create` | Диалог в Telegram → локальная модель отдаёт JSON по схеме → код собирает и проверяет `pack.yaml` |
 | Безопасные значения по умолчанию | Бот отвечает только владельцу (`access`), `/create` доступна только владельцу (`create`) |
 
-Дополнительно: кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON (переживает перезапуск), необязательная доставка квеста получателю в заданное время (`--deliver`).
+Дополнительно: выбор пака и модели отдельно для каждого пользователя с восстановлением после перезапуска, кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON.
 
 ### Структура проекта
 
@@ -36,11 +36,18 @@ lorequest/
 │   ├── config.py             .env + config.json + флаги CLI -> Settings
 │   ├── core/                 ядро без Telegram
 │   │   ├── pack.py           загрузка и ПРОВЕРКА pack.yaml
-│   │   ├── llm.py            клиент LLM API (OpenAI-совместимый), ретраи, проверка ответов, запросы по JSON-схеме
+│   │   ├── llm.py            клиент LLM API (OpenAI-совместимый), ретраи и проверка ответов
 │   │   ├── generator.py      /create: генерация и валидация новых паков
+│   │   ├── generator_prompts.py схемы, языковые ресурсы и сборка промптов
+│   │   ├── redaction.py      маскирование секретов и персональных данных в логах
+│   │   ├── registry.py       безопасное обнаружение и загрузка паков
 │   │   └── store.py          сохранённый прогресс (JSON)
 │   └── bot/                  слой Telegram
-│       ├── app.py            хендлеры aiogram, FSM, клавиатуры, планировщик
+│       ├── access.py         контроль доступа и блокировки обновлений пользователя
+│       ├── create.py         обработчики /play и /create
+│       ├── session.py        изолированные пользовательские runtime-сессии
+│       ├── states.py         состояния FSM aiogram
+│       ├── app.py            игровые обработчики, координация генерации, polling и клавиатуры
 │       └── messages.py       сообщения оператору и диалога /create (en/ru)
 ├── packs/
 │   ├── lighthouse/           демо-пак «Последний свет»
@@ -49,7 +56,7 @@ lorequest/
 ├── docs/pack-format.md       справочник по формату pack.yaml
 ├── tests/                    проверка паков, генератора и сквозной тест (Telegram и модель подменены)
 ├── tools/                    eval_models.py (сравнение моделей), make_demo_svg.py
-└── .env.example, config.example.json, requirements.txt, pyproject.toml
+└── .env.example, config.example.json, requirements*.txt, pyproject.toml
 ```
 
 Правило: **контент в `packs/`, поведение в `src/lorequest/`**. Для нового квеста код править не нужно.
@@ -92,12 +99,10 @@ OPENAI_API_KEY=sk-...          # пусто, если локальный бэк�
 ```powershell
 python bot.py                          # демо-пак packs/lighthouse
 python bot.py --pack packs/my_world    # свой пак
-python bot.py
-
 python bot.py --reset                  # стереть сохранённый прогресс
 ```
 
-Откройте бота в Telegram и нажмите `/start`. Бот спросит имя героя (можно нажать кнопку с вашим Telegram-именем) и дальше будет обращаться к нему в истории. Приоритет настроек: `.env` > переменные окружения > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
+Откройте бота в Telegram и нажмите `/start`. Бот спросит имя героя (можно нажать кнопку с вашим Telegram-именем) и дальше будет обращаться к нему в истории. Приоритет настроек: переменные окружения > `.env` > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
 
 **О слабом моделе.** Модель пишет только комментарии рассказчика, но на слабом (маленьком локальном) моделе эти тексты могут получаться несвязными, повторяющимися или не по тону. Перед игрой проверьте модель: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, а для своих квестов — более сильную модель или более строгие промпты (см. `docs/pack-format.md`). Если модель не отвечает, бот подставляет авторские заготовки, и игра продолжается без разрушений сюжета.
 
@@ -140,7 +145,7 @@ locations:
 
 Полный справочник: [docs/pack-format.md](docs/pack-format.md).
 
-**Через `/create`.** Отправьте боту `/create` и ответьте на три вопроса: тема, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в пак, перезапустите бота с `--pack` (команда будет в ответе бота).
+**Через `/create`.** Отправьте боту `/create` и ответьте на четыре вопроса: тема, жанр, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в созданный пак, используйте `/play` и выберите его в списке.
 
 ### Тесты
 
@@ -149,12 +154,10 @@ python tests\test_pack.py        # валидация паков
 python tests\test_generator.py   # генератор: валидаторы, цикл исправлений, сохранение, HTTP-слой
 python tests\flow_test.py        # весь квест и диалог /create; Telegram и модель подменены
 python tools\eval_models.py --pack packs/lighthouse модель1 модель2   # сравнение моделей, eval_results.md
-python tools/generate_pack.py   # интерактивная генерация пака без Telegram
 ```
 
 ### Планы
 
-- `/play`: переключение паков внутри бота (пак на пользователя), чтобы сгенерированный квест запускался сразу.
 - Генерация картинок по `image_prompt` и автоподстановка в `image`.
 - Необязательный полностью генеративный режим: модель ведёт сцены по скелету актов в рамках схемы.
 - Краткое резюме для длинных чатов, больше валидаторов, линтер паков.
@@ -183,7 +186,7 @@ MIT. Лицензию используемой модели проверяйте
 | Quest generator `/create` | A Telegram dialog → the local model returns schema-constrained JSON → code assembles and validates `pack.yaml` |
 | Safe defaults | The bot answers only its owner (`access`); `/create` is owner-only (`create`) |
 
-Also: a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
+Also: per-user pack and model selection with restart recovery, a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
 
 ### Project structure
 
@@ -195,20 +198,27 @@ lorequest/
 │   ├── config.py             .env + config.json + CLI flags -> Settings
 │   ├── core/                 the engine, no Telegram code
 │   │   ├── pack.py           loads and VALIDATES pack.yaml
-│   │   ├── llm.py            LLM API client (OpenAI-compatible), retries, reply checks, JSON-schema requests
-│   │   ├── generator.py      /create: generates and validates new packs
+│   │   ├── llm.py            LLM API client (OpenAI-compatible), retries and reply checks
+│   │   ├── generator.py      generation orchestration, validation and pack assembly
+│   │   ├── generator_prompts.py  language assets, JSON schemas and prompt builders
+│   │   ├── redaction.py      secret and personal-data masking for logs
+│   │   ├── registry.py       safe pack discovery and loading
 │   │   └── store.py          saved progress (JSON)
 │   └── bot/                  the Telegram layer
-│       ├── app.py            aiogram handlers, FSM, keyboards, scheduler
+│       ├── access.py         private-chat access control and per-user update locks
+│       ├── create.py         /play and /create handlers
+│       ├── session.py        per-user runtime lifecycle and mutable state
+│       ├── states.py         aiogram FSM state definitions
+│       ├── app.py            player handlers, generation coordination, polling and keyboards
 │       └── messages.py       operator and /create dialog messages (en/ru)
 ├── packs/
 │   ├── lighthouse/           demo pack «Последний свет» (The Last Light)
 │   ├── template/             commented template
 │   └── generated/            output of /create (git-ignored)
 ├── docs/pack-format.md       reference for the pack.yaml format
-├── tests/                    pack validation, generator, end-to-end flow (Telegram and the model are mocked)
+├── tests/                    pack, generator, prompt, validation, middleware and end-to-end tests
 ├── tools/                    eval_models.py (compare models), make_demo_svg.py
-└── .env.example, config.example.json, requirements.txt, pyproject.toml
+└── .env.example, config.example.json, requirements*.txt, pyproject.toml
 ```
 
 Rule of thumb: **content goes in `packs/`, behaviour goes in `src/lorequest/`**. A new quest never needs engine changes.
@@ -254,7 +264,7 @@ python bot.py --pack packs/my_world    # your own pack
 python bot.py --reset                  # wipe saved progress
 ```
 
-Open the bot in Telegram and press `/start`. The bot asks for the hero's name (tap your Telegram name or type another one) and then addresses the player by it. Precedence of settings: `.env` > environment variables > `config.json` > defaults. Logs: `data/bot.log`.
+Open the bot in Telegram and press `/start`. The bot asks for the hero's name (tap your Telegram name or type another one) and then addresses the player by it. Settings precedence: environment variables > `.env` > `config.json` > defaults. Logs: `data/bot.log`.
 
 **On a weak model.** The model writes only the narrator's comments, but on a small local model those texts can come out incoherent, repetitive or off-tone. Test the model before playing: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, and for your own quests use a stronger model or stricter prompts (see `docs/pack-format.md`). If the model does not answer, the bot substitutes authored fallbacks, and the story continues without breaking.
 
@@ -299,20 +309,28 @@ The loader validates the pack on start and names the broken key. Main sections:
 
 Full reference: [docs/pack-format.md](docs/pack-format.md).
 
-**With `/create`.** Send `/create` to the bot and answer three questions: topic, number of scenes (2-6), the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play the pack, restart the bot with `--pack` (the bot prints the command).
+**With `/create`.** Send `/create` to the bot and answer four questions: topic, genre, number of scenes (2-6), and the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play a generated pack, use `/play` and select it from the list.
 
 ### Tests
 
 ```powershell
 python tests\test_pack.py        # pack validation
-python tests\test_generator.py   # generator: validators, repair loop, saving, HTTP layer
-python tests\flow_test.py        # the whole quest and the /create dialog; Telegram and the model are mocked
+python tests\test_generator.py           # generator orchestration and HTTP layer
+python tests\test_generator_prompts.py   # prompt and JSON schema contracts
+python tests\test_generator_validation.py # malformed model output boundaries
+python -m unittest discover -s tests -p "test_security.py" -v
+python -m unittest discover -s tests -p "test_bot_*.py" -v
+python tests\flow_test.py                # the whole quest and /create dialog; external services are mocked
+
+# Static analysis and dependency audit
+pip install -r requirements-dev.txt
+ruff check src tools tests
+pip-audit -r requirements.txt
 python tools\eval_models.py --pack packs/lighthouse modelA modelB   # compare models, writes eval_results.md
 ```
 
 ### Roadmap
 
-- `/play`: switch packs inside the bot (a pack per user), so a generated quest can be played right away.
 - Image generation from `image_prompt` with automatic `image` wiring.
 - An optional fully generative mode: the model drives scenes within a schema, guided by an act skeleton.
 - A rolling summary for long chats, more validators, a pack linter.

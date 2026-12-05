@@ -45,32 +45,32 @@ def build(pack: Pack) -> str:
         lines = [("b", strip_tags(loc.title))]
         if short:
             first = re.split(r"(?<=[.!?]) ", loc.body)[0]
-            lines += [("", l) for l in wrap(first)] + [("d", "…")]
+            lines += [("", wrapped_line) for wrapped_line in wrap(first)] + [("d", "…")]
         else:
-            lines += [("", l) for l in wrap(loc.body)] + [("", "")]
-            lines += [("", l) for l in wrap(loc.question)]
-            lines += [("", l) for l in wrap("\n".join(f"{i}. {o}" for i, o in enumerate(loc.options, 1)))]
+            lines += [("", wrapped_line) for wrapped_line in wrap(loc.body)] + [("", "")]
+            lines += [("", wrapped_line) for wrapped_line in wrap(loc.question)]
+            lines += [("", wrapped_line) for wrapped_line in wrap("\n".join(f"{i}. {o}" for i, o in enumerate(loc.options, 1)))]
             lines += [("", f"{loc.custom_key}. {loc.custom_label}")]
         return lines
 
     intro = strip_tags(ui["intro"]).split("\n")
     msgs = [  # (side, lines, chip)
-        ("bot", [("b", intro[0])] + [("", l) for l in wrap(intro[1])], ui["start_button"]),
+        ("bot", [("b", intro[0])] + [("", wrapped_line) for wrapped_line in wrap(intro[1])], ui["start_button"]),
         ("user", [("", ui["start_button"])], None),
         ("bot", chapter(p1), None),
         ("user", [("", "3")], None),
-        ("bot", [("", l) for l in wrap(f"🗣 {speaker}: {STAR} The Keeper has watched driftwood burn on that shore "
+        ("bot", [("", wrapped_line) for wrapped_line in wrap(f"🗣 {speaker}: {STAR} The Keeper has watched driftwood burn on that shore "
                                       "before, traveler. Nothing came of it but smoke.")]
-         + [("", "")] + [("d", l) for l in wrap(footnote)] + [("", "")]
+         + [("", "")] + [("d", wrapped_line) for wrapped_line in wrap(footnote)] + [("", "")]
          + [("", ui["confirm_prompt"])], ui["next_phrases"][0]),
         ("user", [("", ui["next_phrases"][0])], None),
         ("bot", chapter(p2, short=True), None),
         ("user", [("", p2.custom_key)], None),
         ("bot", [("", p2.custom_prompt)], None),
         ("user", [("", "burn the logbook")], None),
-        ("bot", [("", l) for l in wrap(f"🗣 {speaker}: {STAR} The Keeper approves of the fire and doubts the reason, "
+        ("bot", [("", wrapped_line) for wrapped_line in wrap(f"🗣 {speaker}: {STAR} The Keeper approves of the fire and doubts the reason, "
                                       "traveler. Paper is a poor witness.")]
-         + [("", "")] + [("i", l) for l in wrap(f"🌀 {STAR} The pages curl, the night tears at the seam, and the tower swallows "
+         + [("", "")] + [("i", wrapped_line) for wrapped_line in wrap(f"🌀 {STAR} The pages curl, the night tears at the seam, and the tower swallows "
                                                 "the flame whole.")]
          + [("", "")] + [("", ui["confirm_prompt"])], ui["next_phrases"][2]),
     ]

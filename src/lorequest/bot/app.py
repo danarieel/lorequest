@@ -6,90 +6,49 @@ import html
 import logging
 import random
 import time
-from datetime import datetime, timezone
+from contextvars import ContextVar
 
-from aiogram import BaseMiddleware, Bot, Dispatcher, F, types
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup,
                            ReplyKeyboardRemove)
 from aiogram.utils.chat_action import ChatActionSender
 
 from ..config import Settings
-from ..core.generator import (MAX_SCENES, MIN_SCENES, GenerationCancelled, GenerationError, GenRequest, generate_pack,
-                              normalize_hero, normalize_topic)
+from ..core.generator import (GenerationCancelled, GenerationError, GenRequest, generate_pack,
+                              normalize_hero)
 from ..core.llm import LLM
-from ..core.registry import PackRegistry
-from .messages import t
 from ..core.pack import Location, Pack
+from ..core.registry import PackRegistry
 from ..core.store import Store
+from .access import AccessMiddleware
+from .create import register_create_handlers
+from .messages import t
+from .session import RuntimeRegistry, UserRuntime
+from .states import Create, Q
 
 log = logging.getLogger("lorequest")
 FREE = "free"
-TONES = {
-    "horror": ("Horror", "Хоррор"), "fantasy": ("Fantasy", "Фэнтези"), "mystery": ("Mystery", "Детектив"),
-    "adventure": ("Adventure", "Приключение"), "sci-fi": ("Sci-fi", "Фантастика"), "humor": ("Humor", "Юмор"),
-}
-
-
-class Q(StatesGroup):
-    playing = State()
-    free = State()
-    lang = State()      # choosing the story language at the start (en/ru)
-    name = State()      # asking the hero's name at the start (before the story begins)
-
-
-class Create(StatesGroup):
-    """States of the /create dialog (collecting the data for a generated pack)."""
-    lang = State()       # waiting for the story language (en/ru)
-    topic = State()      # waiting for the quest topic
-    tone = State()       # waiting for the genre (optional)
-    count = State()      # waiting for the number of scenes
-    hero = State()       # waiting for the hero's name
-    confirm = State()    # waiting for "Generate" / "Cancel"
-    working = State()    # the generation is running
-
-
-class AccessMiddleware(BaseMiddleware):
-    """Lets in only allowed users (see QuestApp.is_allowed) and drops stale /start commands."""
-
-    def __init__(self, app: "QuestApp"):
-        self.app = app
-
-    async def __call__(self, handler, event, data):
-        uid = event.from_user.id if event.from_user else None
-        if not self.app.is_allowed(uid):
-            log.info("Ignoring message from %s (not allowed)", uid)
-            return None
-        text, date = getattr(event, "text", None), getattr(event, "date", None)
-        if text and text.startswith("/start") and date:
-            age = (datetime.now(timezone.utc) - date).total_seconds()
-            if age > 900:  # a /start queued during downtime must not start a quest retroactively
-                log.info("Ignoring stale /start (%.0f s)", age)
-                return None
-        return await handler(event, data)
 
 
 class QuestApp:
     def __init__(self, pack: Pack | None, settings: Settings, store: Store, llm: LLM | None, bot: Bot | None = None,
                  registry: PackRegistry | None = None):
-        self.pack, self.s, self.store, self.llm = pack, settings, store, llm
-        self.ui = pack.ui if pack else None
+        self.s, self.store = settings, store
+        self._active_user: ContextVar[int | None] = ContextVar("lorequest_active_user", default=None)
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
-        self.history: dict[int, list[dict]] = {}
-        self.used_facts: list[str] = []
-        self._gen_lock = asyncio.Lock()   # one generation at a time: it keeps the GPU busy for minutes
-        self._cancel: set[int] = set()    # chats whose running generation was cancelled
-        self._bag: list[str] = []
-        self._last_phrase: str | None = None
-        self.registry = registry or PackRegistry(settings.pack_dir.parent)   # where /play looks for packs
-        self.dp.message.outer_middleware(AccessMiddleware(self))
-        self.dp.callback_query.outer_middleware(AccessMiddleware(self))
+        self._gen_lock = asyncio.Lock()
+        self._cancel: set[int] = set()
+        self.registry = registry or PackRegistry(settings.pack_dir.parent)
+        self._sessions = RuntimeRegistry(pack, llm, settings, store, self.registry)
+        access_middleware = AccessMiddleware(self)
+        self.dp.message.outer_middleware(access_middleware)
+        self.dp.callback_query.outer_middleware(access_middleware)
         self._register()
 
     def is_allowed(self, uid: int | None) -> bool:
@@ -101,12 +60,27 @@ class QuestApp:
             return True
         return s.access == "list" and uid in s.allowed_ids
 
-    def switch_pack(self, pack: Pack):
-        """Make `pack` the active quest of the bot (for everyone; a pack per user is on the roadmap)."""
-        self.pack, self.ui = pack, pack.ui
-        self.llm = LLM(pack, self.s.base_url, self.s.model, self.s.api_key, self.s.review_model)
-        self._bag.clear()
-        self._last_phrase = None
+    def runtime_for(self, uid: int | None = None) -> UserRuntime:
+        """Return the active user's isolated runtime."""
+        user_id = self._active_user.get() if uid is None else uid
+        return self._sessions.for_user(user_id)
+
+    @property
+    def pack(self) -> Pack | None:
+        return self.runtime_for().pack
+
+    @property
+    def llm(self) -> LLM | None:
+        return self.runtime_for().llm
+
+    @property
+    def ui(self) -> dict | None:
+        pack = self.pack
+        return pack.ui if pack else None
+
+    def switch_pack(self, pack: Pack) -> UserRuntime:
+        """Switch only the active user's quest runtime."""
+        return self._sessions.switch_pack(self._active_user.get(), pack)
 
 
     # ---------- keyboards ----------
@@ -119,18 +93,22 @@ class QuestApp:
         return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.ui["start_button"])]],
                                    resize_keyboard=True, one_time_keyboard=True)
 
-    def next_phrase(self) -> str:
-        """A shuffled bag of phrases: each is used once per round and never twice in a row across rounds."""
-        if not self._bag:
-            self._bag = list(self.ui["next_phrases"])
-            random.shuffle(self._bag)
-            if len(self._bag) > 1 and self._bag[-1] == self._last_phrase:
-                self._bag[0], self._bag[-1] = self._bag[-1], self._bag[0]
-        self._last_phrase = self._bag.pop()
-        return self._last_phrase
+    def next_phrase(self, chat_id: int) -> str:
+        """Return a shuffled continuation phrase from this user's private bag."""
+        runtime = self.runtime_for()
+        if not runtime.phrase_bag:
+            runtime.phrase_bag = list(self.ui["next_phrases"])
+            random.shuffle(runtime.phrase_bag)
+            if len(runtime.phrase_bag) > 1 and runtime.phrase_bag[-1] == runtime.last_phrase:
+                runtime.phrase_bag[0], runtime.phrase_bag[-1] = (
+                    runtime.phrase_bag[-1],
+                    runtime.phrase_bag[0],
+                )
+        runtime.last_phrase = runtime.phrase_bag.pop()
+        return runtime.last_phrase
 
-    def kb_next(self) -> ReplyKeyboardMarkup:
-        return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.next_phrase())]], resize_keyboard=True,
+    def kb_next(self, chat_id: int) -> ReplyKeyboardMarkup:
+        return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.next_phrase(chat_id))]], resize_keyboard=True,
                                    one_time_keyboard=True, input_field_placeholder=self.ui["confirm_placeholder"])
 
     def kb_lang(self) -> InlineKeyboardMarkup:
@@ -183,10 +161,16 @@ class QuestApp:
 
     def kb_free(self) -> InlineKeyboardMarkup:
         """Inline buttons in free chat: change the test model, or restart the quest (no admin /start needed to exit)."""
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"🔍 Модель: {self.s.model}", callback_data=f"go:model:{self.s.model}")],
-            [InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")],
+        rows = [[
+            InlineKeyboardButton(
+                text=f"🔍 Модель: {self.llm.model if self.llm else self.s.model}",
+                callback_data=f"go:model:{self.llm.model if self.llm else self.s.model}",
+            )
+        ]]
+        rows.append([
+            InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")
         ])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
 
     # ---------- stages ----------
     async def enter_stage(self, state: FSMContext, uid: int, stage: str):
@@ -205,10 +189,9 @@ class QuestApp:
 
     async def begin(self, chat_id: int, state: FSMContext, hero: str | None = None):
         """Start a fresh story: intro text + the start button. `hero` is the name the narrator will address."""
-        self.history.pop(chat_id, None)
+        self.runtime_for().history.clear()
         if hero is None:
             hero = (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
-        self.llm.required = (hero or "traveler").lower()   # the narrator addresses the player by the hero's name
         await self.enter_stage(state, chat_id, self.pack.first.id)
         await state.update_data(hero=hero, custom=False, started=False, next_action=None, choices=[], hint_level=0, secret=False)
         await self.bot.send_message(chat_id, self.ui["intro"], reply_markup=self.kb_start())
@@ -245,7 +228,7 @@ class QuestApp:
         steps = "\n".join(f"{i}) {c}" for i, c in enumerate(choices, 1))
         prompt = self.pack.prompts["verdict"].format(steps=steps, hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
-            return await self.llm.ask([{"role": "user", "content": prompt}], fallback="")
+            return await self.llm.ask([{"role": "user", "content": prompt}], fallback="", required_substring=hero.lower())
 
     async def advance(self, chat_id: int, state: FSMContext, action: str):
         """Go to the next location (action is its id) or to the final (action == 'final')."""
@@ -293,7 +276,7 @@ class QuestApp:
             return
         raw = message.text.strip()[:300]  # limit: long input must not bloat the model context
         chat_id = message.chat.id
-        ui, pack = self.ui, self.pack
+        pack = self.pack
         hero = await self._hero(state, chat_id)
 
         # the secret ending, on its own location
@@ -319,7 +302,7 @@ class QuestApp:
             await message.answer(self.ui["press_start"], reply_markup=self.kb_start())
             return
         if data.get("next_action"):  # waiting for the "continue" button: no further moves accepted
-            await message.answer(self.ui["waiting_confirm"], reply_markup=self.kb_next())
+            await message.answer(self.ui["waiting_confirm"], reply_markup=self.kb_next(message.chat.id))
             return
 
         custom_mode = data.get("custom", False)
@@ -337,9 +320,9 @@ class QuestApp:
         prompt = pack.prompts["comment"].format(
             context=loc.context, choice=choice, instruction=loc.instruction, reminder=pack.prompts["reminder"], hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
-            ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback)
+            ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback, required_substring=hero.lower())
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
-        fact = pack.find_fact(choice, self.used_facts)
+        fact = pack.find_fact(choice, self.runtime_for().used_facts)
         if fact:
             text += "\n\n" + self.ui["fact_footnote"].format(fact=html.escape(fact))
         await message.answer(text)
@@ -349,7 +332,7 @@ class QuestApp:
         if is_custom and loc.bridge_premise:
             bridge_prompt = pack.prompts["bridge"].format(choice=choice, premise=loc.bridge_premise, hero=hero)
             async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
-                bridge = await self.llm.ask([{"role": "user", "content": bridge_prompt}], fallback="")
+                bridge = await self.llm.ask([{"role": "user", "content": bridge_prompt}], fallback="", required_substring=hero.lower())
             if bridge:
                 await message.answer(self.ui["bridge_format"].format(text=html.escape(bridge)))
                 await asyncio.sleep(2)
@@ -357,7 +340,7 @@ class QuestApp:
         nxt = pack.next_id(loc.id)
         await state.update_data(next_action=nxt)
         prompt_key = "confirm_prompt_final" if nxt == "final" else "confirm_prompt"
-        await message.answer(self.ui[prompt_key], reply_markup=self.kb_next())
+        await message.answer(self.ui[prompt_key], reply_markup=self.kb_next(chat_id))
 
     async def give_hint(self, message: types.Message, state: FSMContext):
         level = (await state.get_data()).get("hint_level", 0)
@@ -373,7 +356,7 @@ class QuestApp:
         if egg:
             await message.answer(egg)
             return
-        hist = self.history.setdefault(message.chat.id, [])
+        hist = self.runtime_for().history
         hist.append({"role": "user", "content": text})
         recent = [dict(m) for m in hist[-8:]]
         free_prompt = (self.pack.free_chat.get("prompt") or "").format(hero=await self._hero(state, message.chat.id))
@@ -392,25 +375,12 @@ class QuestApp:
 
         @dp.message(Command("start"))
         async def start_cmd(message: types.Message, state: FSMContext):
-            await state.clear()
-            if not self.pack:
-                # No pack loaded: show main menu
-                lang = self.store.lang(message.from_user.id) or self.s.operator_language
-                await message.answer(
-                    t(lang, "menu_welcome"),
-                    reply_markup=self.kb_main_menu()
-                )
-                return
-            lang = self.store.lang(message.from_user.id)
-            if not lang:
-                await self.ask_language(message.chat.id, state)
-                return
-            # Auto-use Telegram first_name as hero name (skip manual input)
-            hero = normalize_hero(message.from_user.first_name or "traveler") or "traveler"
-            await state.update_data(hero=hero)
-            self.store.set_name(message.from_user.id, hero)
-            self.llm.required = hero.lower()
-            await self.begin(message.chat.id, state)
+            await self.start_quest_dialog(
+                message,
+                state,
+                user_id=message.from_user.id,
+                first_name=message.from_user.first_name or "",
+            )
 
         @dp.message(Q.name, F.text)
         async def hero_name(message: types.Message, state: FSMContext):
@@ -425,7 +395,6 @@ class QuestApp:
                 return
             await state.update_data(hero=hero)
             self.store.set_name(message.from_user.id, hero)
-            self.llm.required = hero.lower()
             # If we're in an active game, just confirm the change and return to the game
             cur_state = await state.get_state()
             if cur_state == Q.playing.state:
@@ -464,11 +433,16 @@ class QuestApp:
             await self.bot.answer_callback_query(cb.id)
             action = cb.data[3:]
             if action == "start":
-                await self.start_cmd(cb.message, state)
+                await self.start_quest_dialog(
+                    cb.message,
+                    state,
+                    user_id=cb.from_user.id,
+                    first_name=cb.from_user.first_name or "",
+                )
             elif action == "create":
-                await self.create_cmd(cb.message, state)
+                await self.start_create_dialog(cb.message, state, user_id=cb.from_user.id)
             elif action == "lang":
-                await self.lang_cmd(cb.message, state)
+                await lang_cmd(cb.message, state)
             elif action == "restart":
                 # free chat is an infinite mode: offer an instant restart without admin commands
                 # cb.message.from_user is the bot, but cb.from_user is the actual user who pressed the button
@@ -479,11 +453,12 @@ class QuestApp:
                     return
                 await self.ask_hero(cb.message.chat.id, state, own=cb.from_user.first_name or "")
             elif action.startswith("model:"):
-                # choose the model used for the story / free chat (a testing switch in the bot UI)
+                # Each user has a separate LLM instance.
                 model = action[len("model:"):]
                 if model:
-                    self.s.model = model
-                    self.switch_pack(self.pack)   # re-creates the LLM bound to the chosen model
+                    if self.llm is not None:
+                        self.llm.model = model
+                    self.store.set_model(cb.from_user.id, model)
                     await cb.message.answer(t(self.s.operator_language, "model_set", model=model))
 
         @dp.message(Q.playing, F.text)
@@ -512,17 +487,9 @@ class QuestApp:
             await self.resume(message.chat.id, state, stage, pressed_next=message.text in self.ui["next_phrases"])
 
         # Persistent menu button handlers (work in any state)
-        @dp.message(F.text.in_(["📜 Создать историю / Create story", "Create your own story / Создать свою историю"]))
-        async def menu_create(message: types.Message, state: FSMContext):
-            await self.create_cmd(message, state)
-
-        @dp.message(F.text.in_(["▶️ Играть / Play", "Play"]))
-        async def menu_play(message: types.Message, state: FSMContext):
-            await self.play_cmd(message)
-
         @dp.message(F.text.in_(["🌐 Язык / Language", "Language / Язык"]))
         async def menu_lang(message: types.Message, state: FSMContext):
-            await self.lang_cmd(message, state)
+            await lang_cmd(message, state)
 
         @dp.message(F.text.in_(["✏️ Сменить имя / Change name"]))
         async def menu_change_name(message: types.Message, state: FSMContext):
@@ -531,6 +498,58 @@ class QuestApp:
         @dp.message(~F.text)
         async def non_text(message: types.Message):
             await message.answer(self.ui["non_text"])
+
+    async def start_quest_dialog(
+        self,
+        message: types.Message,
+        state: FSMContext,
+        user_id: int,
+        first_name: str,
+    ) -> None:
+        """Start or resume the active user's quest from a message or callback."""
+        await state.clear()
+        runtime = self.runtime_for(user_id)
+        if runtime.pack is None:
+            lang = self.store.lang(user_id) or self.s.operator_language
+            await message.answer(
+                t(lang, "menu_welcome"),
+                reply_markup=self.kb_main_menu(),
+            )
+            return
+        if not self.store.lang(user_id):
+            await self.ask_language(message.chat.id, state)
+            return
+        hero = normalize_hero(first_name or "traveler") or "traveler"
+        await state.update_data(hero=hero)
+        self.store.set_name(user_id, hero)
+        await self.begin(message.chat.id, state)
+
+    async def start_create_dialog(
+        self,
+        message: types.Message,
+        state: FSMContext,
+        user_id: int | None = None,
+    ) -> None:
+        """Start the /create flow from a command, callback, or persistent menu."""
+        requester_id = user_id if user_id is not None else message.from_user.id
+        if not self.can_create(requester_id):
+            await message.answer(t(self.s.operator_language, "create_denied"))
+            return
+        await state.set_state(Create.lang)
+        await message.answer(
+            t(self.s.operator_language, "create_ask_lang"),
+            reply_markup=self.kb_lang(),
+        )
+
+    async def start_play_menu(self, message: types.Message) -> None:
+        """Show the available packs from a command or persistent menu."""
+        if not self.can_switch(message.from_user.id):
+            await message.answer(t(self.s.operator_language, "play_denied"))
+            return
+        await message.answer(
+            t(self.s.operator_language, "play_choose"),
+            reply_markup=self.kb_packs(),
+        )
 
     # ---------- /create and /play ----------
     def can_create(self, uid: int | None) -> bool:
@@ -541,8 +560,8 @@ class QuestApp:
         return uid == self.s.owner_id if policy == "owner" else self.is_allowed(uid)
 
     def can_switch(self, uid: int | None) -> bool:
-        """Switching the quest affects everyone, so: the owner, or everyone with access if create == "allowed"."""
-        return uid is not None and (uid == self.s.owner_id or (self.s.create == "allowed" and self.is_allowed(uid)))
+        """Any authorized user may switch their own isolated pack runtime."""
+        return self.is_allowed(uid)
 
     def kb_packs(self) -> InlineKeyboardMarkup:
         current = self.registry.id_of(self.pack.root) if self.pack else None
@@ -550,163 +569,37 @@ class QuestApp:
                 for p in self.registry.list() if len(p.id.encode()) <= 60]  # Telegram limits callback data to 64 bytes
         return InlineKeyboardMarkup(inline_keyboard=rows)
 
-    def _register_create(self):
-        """Registers /play and the /create dialog: topic -> genre -> scenes -> hero name -> confirm -> generation."""
-        dp, lang = self.dp, self.s.operator_language
-        idx = 1 if lang == "ru" else 0
-        # button label (either language) -> genre key
-        tone_by_label = {label.lower(): key for key, labels in TONES.items() for label in labels}
-
-        def T(key: str, **kw) -> str:
-            return t(lang, key, **kw)
-
-        def keyboard(*rows: list[str]) -> ReplyKeyboardMarkup:
-            return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=x) for x in row] for row in rows],
-                                       resize_keyboard=True, one_time_keyboard=True)
-
-        @dp.message(Command("play"))
-        async def play_cmd(message: types.Message):
-            if not self.can_switch(message.from_user.id):
-                await message.answer(T("play_denied"))
-                return
-            await message.answer(T("play_choose"), reply_markup=self.kb_packs())
-
-        @dp.callback_query(F.data.startswith("pk:"))
-        async def play_pick(cb: types.CallbackQuery, state: FSMContext):
-            await self.bot.answer_callback_query(cb.id)  # stops the loading spinner on the button
-            chat_id = cb.message.chat.id
-            if not self.can_switch(cb.from_user.id):
-                await self.bot.send_message(chat_id, T("play_denied"))
-                return
-            pack = self.registry.load(cb.data[3:])
-            if pack is None:
-                await self.bot.send_message(chat_id, T("play_missing"))
-                return
-            self.switch_pack(pack)
-            await state.clear()
-            if cb.data[3:].startswith("generated/"):  # a pack made by /create already knows its hero
-                await self.begin(chat_id, state)
-            else:
-                await self.ask_hero(chat_id, state, own=cb.from_user.first_name or "")
-
-        @dp.message(Command("create"))
-        async def create_cmd(message: types.Message, state: FSMContext):
-            if not self.can_create(message.from_user.id):
-                await message.answer(T("create_denied"))
-                return
-            await state.set_state(Create.lang)
-            await message.answer(T("create_ask_lang"), reply_markup=self.kb_lang())
-
-        @dp.callback_query(Create.lang, F.data.startswith("lang:"))
-        async def create_lang_pick(cb: types.CallbackQuery, state: FSMContext):
-            await self.bot.answer_callback_query(cb.id)
-            lang = cb.data[5:]  # "en" or "ru"
-            await state.update_data(lang=lang)
-            await state.set_state(Create.topic)
-            await cb.message.answer(t(lang, "create_ask_topic"), reply_markup=ReplyKeyboardRemove())
-
-        @dp.message(Command("cancel"), StateFilter(Create))
-        async def create_cancel(message: types.Message, state: FSMContext):
-            if await state.get_state() == Create.working.state:
-                self._cancel.add(message.chat.id)  # the generator checks this flag between model calls
-                await message.answer(T("create_cancelling"))
-                return
-            await state.clear()
-            await message.answer(T("create_cancelled"), reply_markup=ReplyKeyboardRemove())
-
-        @dp.message(Create.topic, F.text)
-        async def create_topic(message: types.Message, state: FSMContext):
-            if message.text.startswith("/"):
-                await message.answer(self.ui["unknown_command"])
-                return
-            topic = normalize_topic(message.text)
-            if topic is None:
-                await message.answer(T("create_bad_topic"))
-                return
-            await state.update_data(topic=topic)
-            await state.set_state(Create.tone)
-            labels = [v[idx] for v in TONES.values()]
-            await message.answer(T("create_ask_tone"), reply_markup=keyboard(labels[:3], labels[3:], [T("create_tone_any")]))
-
-        @dp.message(Create.tone, F.text)
-        async def create_tone(message: types.Message, state: FSMContext):
-            if message.text.startswith("/"):
-                await message.answer(self.ui["unknown_command"])
-                return
-            answer = message.text.strip().lower()
-            if answer in tone_by_label:
-                tone = tone_by_label[answer]
-            elif answer in {T("create_tone_any").lower(), "any", "any genre", "любой", "любой жанр"}:
-                tone = None
-            else:
-                await message.answer(T("create_ask_tone"))
-                return
-            await state.update_data(tone=tone)
-            await state.set_state(Create.count)
-            await message.answer(T("create_ask_count", lo=MIN_SCENES, hi=MAX_SCENES),
-                                 reply_markup=keyboard([str(n) for n in range(MIN_SCENES, MAX_SCENES + 1)]))
-
-        @dp.message(Create.count, F.text)
-        async def create_count(message: types.Message, state: FSMContext):
-            if message.text.startswith("/"):
-                await message.answer(self.ui["unknown_command"])
-                return
-            raw = message.text.strip()
-            if not raw.isdigit() or not MIN_SCENES <= int(raw) <= MAX_SCENES:
-                await message.answer(T("create_bad_count", lo=MIN_SCENES, hi=MAX_SCENES))
-                return
-            await state.update_data(count=int(raw))
-            await state.set_state(Create.hero)
-            own = normalize_hero(message.from_user.first_name or "")  # offer the Telegram name as a ready button
-            await message.answer(T("create_ask_hero"), reply_markup=keyboard([own]) if own else ReplyKeyboardRemove())
-
-        @dp.message(Create.hero, F.text)
-        async def create_hero(message: types.Message, state: FSMContext):
-            if message.text.startswith("/"):
-                await message.answer(self.ui["unknown_command"])
-                return
-            hero = normalize_hero(message.text)  # letters/digits/space/hyphen only (goes into prompts and HTML)
-            if hero is None:
-                await message.answer(T("create_bad_hero"))
-                return
-            await state.update_data(hero=hero)
-            await state.set_state(Create.confirm)
-            data = await state.get_data()
-            tone = TONES[data["tone"]][idx] if data.get("tone") else T("create_tone_any")
-            await message.answer(
-                T("create_confirm", topic=html.escape(data["topic"]), tone=tone, n=data["count"], hero=html.escape(hero)),
-                reply_markup=keyboard([T("create_btn_go"), T("create_btn_cancel")]))
-
-        @dp.message(Create.confirm, F.text)
-        async def create_confirm(message: types.Message, state: FSMContext):
-            if message.text.startswith("/"):
-                await message.answer(self.ui["unknown_command"])
-                return
-            answer = message.text.strip().lower()
-            if answer in {T("create_btn_go").lower(), "generate", "генерировать"}:
-                await self._run_create(message, state)
-            elif answer in {T("create_btn_cancel").lower(), "cancel", "отмена"}:
-                await state.clear()
-                await message.answer(T("create_cancelled"), reply_markup=ReplyKeyboardRemove())
-            else:
-                await message.answer(f"{T('create_btn_go')} / {T('create_btn_cancel')}",
-                                     reply_markup=keyboard([T("create_btn_go"), T("create_btn_cancel")]))
-
-        @dp.message(Create.working, F.text)
-        async def create_busy(message: types.Message):
-            await message.answer(T("create_progress_frame"))  # the generation is running: just show that we are busy
+    def _register_create(self) -> None:
+        register_create_handlers(self)
 
     async def _run_create(self, message: types.Message, state: FSMContext):
         """Run the generation for the collected answers and report progress by editing one status message."""
         data = await state.get_data()
         lang = data.get("lang") or self.s.operator_language
         chat_id = message.chat.id
-        req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"], tone=data.get("tone"), language=lang)
+        required = ("topic", "count", "hero")
+        if any(key not in data for key in required):
+            log.warning("Cannot start pack generation: incomplete dialog state")
+            await message.answer(t(lang, "create_invalid_state"))
+            await state.clear()
+            return
+        req = GenRequest(
+            topic=data["topic"],
+            scenes=int(data["count"]),
+            hero=data["hero"],
+            tone=data.get("tone"),
+            language=lang,
+        )
         await state.set_state(Create.working)
+        self._cancel.discard(chat_id)
         if self._gen_lock.locked():
             await message.answer(t(lang, "create_queue"), reply_markup=ReplyKeyboardRemove())
         async with self._gen_lock:
-            self._cancel.discard(chat_id)
+            if chat_id in self._cancel:
+                self._cancel.discard(chat_id)
+                await message.answer(t(lang, "create_cancelled"))
+                await state.clear()
+                return
             status = await message.answer(t(lang, "create_progress_brief"), reply_markup=ReplyKeyboardRemove())
             started = time.time()
 
@@ -732,8 +625,8 @@ class QuestApp:
                 await message.answer(t(lang, "create_cancelled"))
             except GenerationError as e:
                 await message.answer(t(lang, "create_failed", error=html.escape(str(e))))
-            except Exception:
-                log.exception("Pack generation crashed")
+            except Exception as exc:
+                log.error("Pack generation failed (error_type=%s)", type(exc).__name__)
                 await message.answer(t(lang, "create_failed", error="internal error, see data/bot.log"))
             else:
                 made = Pack.load(folder)
@@ -761,7 +654,7 @@ class QuestApp:
         try:
             await self.bot.send_message(self.s.owner_id, text)
         except Exception:
-            log.exception("Could not notify the owner")
+            log.warning("Could not notify the owner (delivery failed)")
 
     async def run(self):
         try:
@@ -773,14 +666,14 @@ class QuestApp:
         """Find out which bot we run as; a bad token gives a clear error instead of a traceback."""
         s = self.s
         try:
-            me = await self.bot.get_me()
+            await self.bot.get_me()
         except TelegramUnauthorizedError:
             raise SystemExit(t(s.operator_language, "token_rejected", source=s.token_source,
                                bot_id=s.token.split(":")[0]))
         except Exception:
             log.warning("Could not reach Telegram to verify the token (network/VPN?); will keep retrying")
             return
-        log.info("Telegram bot: @%s (id %s), token from %s", me.username, me.id, s.token_source)
+        log.info("Telegram bot authentication succeeded (token source: %s)", s.token_source)
 
     async def _run(self):
         s, lang = self.s, self.s.operator_language

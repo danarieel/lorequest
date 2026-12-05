@@ -13,8 +13,7 @@ from aiogram import Bot, types  # noqa: E402
 from aiogram.exceptions import TelegramForbiddenError  # noqa: E402
 
 import gen_fakes  # noqa: E402
-from lorequest.bot.app import FREE, Q, QuestApp  # noqa: E402
-from lorequest.bot.messages import t  # noqa: E402
+from lorequest.bot.app import Q, QuestApp  # noqa: E402
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.config import Settings  # noqa: E402
 from lorequest.core.llm import LLM  # noqa: E402
@@ -63,7 +62,7 @@ def make_app(pack_dir, tmp, access="owner", allowed=frozenset(), registry=None, 
                  operator_language="en", pack_dir=ROOT / pack_dir, data_dir=Path(tmp), create=create)
     llm = LLM(pack, s.base_url, s.model, s.api_key)
 
-    async def fake_ask(messages, fallback, validate=True):
+    async def fake_ask(messages, fallback, validate=True, required_substring=None):
         return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
 
     async def fake_chat_text(system, messages, think=True, temperature=0.7, num_predict=6000, timeout=900):
@@ -80,6 +79,27 @@ async def run_pack(pack_dir, secret_phrase):
     print(f"\n== {pack_dir}: normal mode (/start starts the quest)")
     with tempfile.TemporaryDirectory() as tmp:
         app, pack = make_app(pack_dir, tmp)
+        owner_runtime = app.runtime_for(OWNER)
+        owner_runtime.llm.model = "owner-only-model"
+        other_runtime = app.runtime_for(222)
+        check(owner_runtime.llm is not other_runtime.llm and other_runtime.llm.model == "fake",
+              "LLM configuration is isolated per user")
+        owner_runtime.used_facts.append("owner-only-fact")
+        token = app._active_user.set(OWNER)
+        try:
+            app.next_phrase(OWNER)
+        finally:
+            app._active_user.reset(token)
+        token = app._active_user.set(222)
+        try:
+            app.next_phrase(222)
+        finally:
+            app._active_user.reset(token)
+        other_runtime = app.runtime_for(222)
+        check(owner_runtime.phrase_bag is not other_runtime.phrase_bag,
+              "continuation phrase bags are isolated per user")
+        check(owner_runtime.used_facts == ["owner-only-fact"] and not other_runtime.used_facts,
+              "verified-fact rotation is isolated per user")
         n = 0
 
         async def say(text, uid=OWNER, age=0, callback=None):
@@ -107,30 +127,47 @@ async def run_pack(pack_dir, secret_phrase):
         OUT.clear()
         first = pack.first
         check(not OUT, "the bot writes nothing before /start")
-        await say("/start"); check(sent(pack.ui["intro"][:12]), "/start auto-uses Telegram name and starts the quest")
-        await say("/start", age=3600); check(not OUT, "a stale /start is ignored")
-        await say("1"); check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
-        await say(pack.ui["start_button"]); check(sent(first.title), "the start button opens the first location")
-        await say(pack.ui["start_button"]); check(not OUT, "a repeated start button does nothing")
-        await say(secret_phrase); check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
-        await say("/hint"); check(sent(pack.hints[0]), "/hint during the story")
-        await say("1"); check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
-        await say("2"); check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
+        await say("/start")
+        check(sent(pack.ui["intro"][:12]), "/start auto-uses Telegram name and starts the quest")
+        await say("/start", age=3600)
+        check(not OUT, "a stale /start is ignored")
+        await say("1")
+        check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
+        await say(pack.ui["start_button"])
+        check(sent(first.title), "the start button opens the first location")
+        await say(pack.ui["start_button"])
+        check(not OUT, "a repeated start button does nothing")
+        await say(secret_phrase)
+        check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
+        await say("/hint")
+        check(sent(pack.hints[0]), "/hint during the story")
+        await say("1")
+        check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
+        await say("2")
+        check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
         for loc in pack.locations[1:]:
-            await say(button()); check(sent(loc.title), f"the button leads to '{loc.id}'")
+            await say(button())
+            check(sent(loc.title), f"the button leads to '{loc.id}'")
             custom = loc.custom_key
-            await say(custom); await say("blow everything up")
+            await say(custom)
+            await say("blow everything up")
             if loc.bridge_premise:
                 check(any(t.startswith(pack.ui["bridge_format"][:2]) for _, _, t, _ in OUT), f"{loc.id}: a free-text move produces a bridge")
         await say(button())
         check(sent(pack.final["text"][:20]), "regular final scene")
         check(any(("Вердикт" in t) or ("verdict" in str(t).lower()) for _, _, t, _ in OUT), "a verdict precedes the final")
-        await say("/hint"); check(sent(pack.ui["hint_free"]), "no hints in free chat")
-        await say("hello"); check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
+        await say("/hint")
+        check(sent(pack.ui["hint_free"]), "no hints in free chat")
+        await say("hello")
+        check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
         OUT.clear()
         await say("", callback="go:model:openrouter/free")
         check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
-        check(app.s.model == "openrouter/free", "the chosen test model was applied to the LLM")
+        check(app.runtime_for(OWNER).llm.model == "openrouter/free", "the chosen test model was applied to the user LLM")
+        check(app.store.model_of(OWNER) == "openrouter/free", "the user's model preference is persisted")
+        restarted_app, _ = make_app(pack_dir, tmp)
+        check(restarted_app.runtime_for(OWNER).llm.model == "openrouter/free",
+              "the user's model preference is restored after restart")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
@@ -146,9 +183,12 @@ async def run_pack(pack_dir, secret_phrase):
         print(f"== {pack_dir}: secret ending and restart")
         app.store.reset()
         app.store.set_lang(OWNER, "en")   # reset() drops the file: restore the default language
-        await say("/start"); await say("Alex"); await say(pack.ui["start_button"])
+        await say("/start")
+        await say("Alex")
+        await say(pack.ui["start_button"])
         for loc in pack.locations[:-1]:
-            await say("1"); await say(button())
+            await say("1")
+            await say(button())
         await say(secret_phrase)
         check(sent(pack.secret["text"][:20]) and sent(pack.secret.get("final_prefix", "")[:6] or pack.final["text"][:10]),
               "secret scene + final")
@@ -156,7 +196,8 @@ async def run_pack(pack_dir, secret_phrase):
         check((await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state()) == Q.free.state, "free chat after the final")
 
         # "restart": FSM is empty, progress comes from the file
-        app.store.reset(); app.store.save_stage(OWNER, pack.first.id)
+        app.store.reset()
+        app.store.save_stage(OWNER, pack.first.id)
         await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).clear()
         await say("something")
         check(sent(pack.ui["resumed"]) and sent(pack.first.title), "after a restart the player returns to their location")
@@ -167,7 +208,7 @@ async def run_create():
         root = Path(tmp) / "packs"                       # a packs root with the demo pack inside
         (root / "lighthouse").mkdir(parents=True)
         (root / "lighthouse" / "pack.yaml").write_text((ROOT / "packs/lighthouse/pack.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-        app, _ = make_app("packs/template", tmp, registry=PackRegistry(root), create="allowed")
+        app, _ = make_app("packs/template", tmp, access="anyone", registry=PackRegistry(root), create="allowed")
         app.s.generated_dir = root / "generated"
         fake = gen_fakes.FakeLLM(GenRequest("A haunted lighthouse", 3, "Alex"))
         app.llm.chat_json, app.llm.chat_text = fake.chat_json, fake.chat_text
@@ -181,7 +222,8 @@ async def run_create():
             user = types.User(id=uid, is_bot=False, first_name=first_name)
             chat = types.Chat(id=uid, type="private")
             if callback:
-                msg = types.Message(message_id=n, date=dt.datetime.now(dt.timezone.utc), chat=chat, from_user=user, text="x")
+                bot_user = types.User(id=999999, is_bot=True, first_name="QuestBot")
+                msg = types.Message(message_id=n, date=dt.datetime.now(dt.timezone.utc), chat=chat, from_user=bot_user, text="x")
                 u = types.Update(update_id=n, callback_query=types.CallbackQuery(id=str(n), from_user=user, chat_instance="c", message=msg, data=callback))
             else:
                 ents = [types.MessageEntity(type="bot_command", offset=0, length=len(text.split()[0]))] if text.startswith("/") else None
@@ -189,18 +231,36 @@ async def run_create():
                                                                     from_user=user, text=text, entities=ents))
             await a.dp.feed_update(a.bot, u)
 
-        await say("/create"); check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
-        await say("", callback="lang:en"); check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
-        await say("x"); check(sent("3-200 characters"), "a too short topic is rejected")
+        await say("", callback="go:start")
+        start_fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        check(
+            await start_fsm.get_state() == Q.playing.state,
+            "the start menu callback uses the clicking user's saved language",
+        )
+        await say("", callback="go:create")
+        check(sent("Choose the story language"), "the create menu callback uses the clicking user")
+        await say("/cancel")
+
+        await say("/create")
+        check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
+        await say("", callback="lang:en")
+        check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
+        await say("x")
+        check(sent("3-200 characters"), "a too short topic is rejected")
         await say("create me a quest about a haunted lighthouse")
         check(sent("Pick a genre") and any(kb and "Horror" in kb for _, _, _, kb in OUT), "the genre is asked with buttons")
-        await say("Disco"); check(sent("Pick a genre"), "an unknown genre is re-asked")
-        await say("Horror"); check(sent("How many scenes") and any(kb and kb[0] == "2" for _, _, _, kb in OUT), "the scene count is asked with buttons")
-        await say("9"); check(sent("Choose a number"), "a wrong scene count is rejected")
+        await say("Disco")
+        check(sent("Pick a genre"), "an unknown genre is re-asked")
+        await say("Horror")
+        check(sent("How many scenes") and any(kb and kb[0] == "2" for _, _, _, kb in OUT), "the scene count is asked with buttons")
+        await say("9")
+        check(sent("Choose a number"), "a wrong scene count is rejected")
         await say("3")
         check(sent("hero's name") and any(kb == ["Alex"] for _, _, _, kb in OUT), "the hero's name is asked, the Telegram name is offered as a button")
-        await say("A<b>"); check(sent("2-30 letters"), "a hero name with markup is rejected")
-        await say("Alex"); check(sent("Genre: Horror") and sent("Scenes: 3"), "the summary shows the genre and asks for confirmation")
+        await say("A<b>")
+        check(sent("2-30 letters"), "a hero name with markup is rejected")
+        await say("Alex")
+        check(sent("Genre: Horror") and sent("Scenes: 3"), "the summary shows the genre and asks for confirmation")
         await say("Generate")
         check(sent("is ready (3 scenes)"), "the result message reports the scene count")
         check(any(isinstance(kb, list) and kb and isinstance(kb[0], tuple) and kb[0][1].startswith("pk:generated/") for _, _, _, kb in OUT), "an inline Play-now button is offered")
@@ -216,14 +276,101 @@ async def run_create():
         check(any(isinstance(kb, list) and any(d == f"pk:{pack_id}" for _, d in kb) for _, _, _, kb in OUT), "the generated quest is in the /play list")
         await say("", callback=f"pk:{pack_id}")
         title = Pack.load(folders[0]).meta["title"]
-        check(app.pack.meta["title"] == title and sent(app.pack.ui["intro"][:6]), "pressing a quest switches the active pack and starts it")
-        await say("", callback="pk:../../etc"); check(app.pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
-        await say("/play", uid=888, application=make_app("packs/template", tmp, access="anyone", create="owner")[0])
-        check(sent("Only the owner"), "other users cannot switch the quest when create=owner")
+        check(app.runtime_for(OWNER).pack.meta["title"] == title and sent(app.runtime_for(OWNER).pack.ui["intro"][:6]), "pressing a quest switches only this user pack and starts it")
+        await say("", callback="pk:../../etc")
+        check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
+        await say("/play", uid=888)
+        check(sent("Which quest"), "an allowed user can choose their own quest")
+        await say("", uid=888, callback="pk:lighthouse")
+        check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
+              "a user's pack choice does not replace the owner's pack")
+        check(app.runtime_for(OWNER).pack.meta["title"] == title,
+              "switching another user's pack leaves the owner's runtime unchanged")
+        restarted, _ = make_app(
+            "packs/template",
+            tmp,
+            access="anyone",
+            registry=PackRegistry(root),
+            create="allowed",
+        )
+        check(restarted.runtime_for(OWNER).pack.meta["title"] == title,
+              "the selected pack is restored after an application restart")
+        check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
+              "each user's selected pack is restored independently")
 
-        await say("/create"); await say("Another topic"); await say("/cancel")
+        await say("/create")
+        await say("Another topic")
+        await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
+        class StubState:
+            def __init__(self, data):
+                self.data = data
+                self.current_state = None
+
+            async def get_data(self):
+                return dict(self.data)
+
+            async def set_state(self, state):
+                self.current_state = state
+
+            async def clear(self):
+                self.data.clear()
+                self.current_state = None
+
+        expired_app, _ = make_app(
+            "packs/template",
+            tmp,
+            access="anyone",
+            create="allowed",
+        )
+        expired_message = types.Message(
+            message_id=900,
+            date=dt.datetime.now(dt.timezone.utc),
+            chat=types.Chat(id=OWNER, type="private"),
+            from_user=types.User(id=OWNER, is_bot=False, first_name="Alex"),
+            text="Generate",
+        ).as_(expired_app.bot)
+        await expired_app._run_create(expired_message, StubState({"lang": "en"}))
+        check(sent("dialog expired"), "an expired generation dialog is rejected safely")
+
+        queued_app, _ = make_app(
+            "packs/template",
+            tmp,
+            access="anyone",
+            create="allowed",
+        )
+        queued_app.s.generated_dir = root / "queued-generated"
+        queued_message = types.Message(
+            message_id=901,
+            date=dt.datetime.now(dt.timezone.utc),
+            chat=types.Chat(id=OWNER, type="private"),
+            from_user=types.User(id=OWNER, is_bot=False, first_name="Alex"),
+            text="Generate",
+        ).as_(queued_app.bot)
+        queued_state = StubState({
+            "lang": "en",
+            "topic": "A queued lighthouse mystery",
+            "tone": "horror",
+            "count": 3,
+            "hero": "Alex",
+        })
+        await queued_app._gen_lock.acquire()
+        queued_generation = asyncio.create_task(
+            queued_app._run_create(queued_message, queued_state)
+        )
+        for _ in range(20):
+            if sent("Another generation is running"):
+                break
+            await asyncio.sleep(0)
+        check(
+            sent("Another generation is running"),
+            "queued generation waits behind the active generation lock",
+        )
+        queued_app._cancel.add(OWNER)
+        queued_app._gen_lock.release()
+        await queued_generation
+        check(sent("Cancelled"), "a queued generation can be cancelled before it starts")
         for policy, access, uid, expect in (("owner", "anyone", 888, False), ("allowed", "anyone", 888, True),
                                             ("off", "owner", OWNER, False), ("owner", "owner", OWNER, True)):
             app2, _ = make_app("packs/template", tmp, access=access, create="allowed")

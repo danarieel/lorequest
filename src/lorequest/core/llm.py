@@ -2,14 +2,42 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 
 import aiohttp
 
 from .pack import Pack
+from .redaction import redact_sensitive
 
 log = logging.getLogger("lorequest.llm")
+
+def _strict_schema(schema: dict) -> dict:
+    """Return a strict JSON schema without mutating the caller's schema."""
+    normalized = copy.deepcopy(schema)
+
+    def visit(node: object) -> None:
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict):
+                for child in properties.values():
+                    visit(child)
+                node["required"] = list(properties)
+                node["additionalProperties"] = False
+            items = node.get("items")
+            if items is not None:
+                visit(items)
+            for key in ("anyOf", "oneOf", "allOf"):
+                variants = node.get(key)
+                if isinstance(variants, list):
+                    for variant in variants:
+                        visit(variant)
+
+    visit(normalized)
+    return normalized
+
+
 
 _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 _CJK_RE = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
@@ -21,9 +49,7 @@ class LLM:
         self.base = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
-        # An optional second model that only judges / rewrites (the writer keeps `model`).
-        # An optional second model that only judges / rewrites (the writer keeps `model`).
-        self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key, reviewer_model)
+        # The reviewer must not recursively create another reviewer.
         self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key)
         v = pack.validation
         self.required = (v.get("required_substring") or "").lower()
@@ -72,10 +98,22 @@ class LLM:
                         if choices:
                             return choices[0].get("message", {}).get("content", "")
                         return ""
-                    body = await resp.text()
-                    log.error("LLM HTTP %s: %s", resp.status, body)
-        except Exception:
-            log.exception("LLM unavailable")
+                    # Provider error bodies may echo prompts, user data, or credentials.
+                    # Keep logs useful without persisting untrusted response content.
+                    if resp.status in (400, 404, 422) and (
+                        payload.get("response_format", {}).get("type") == "json_schema"
+                    ):
+                        log.warning(
+                            "Provider rejected JSON-schema mode (status=%s); retrying JSON-object mode",
+                            resp.status,
+                        )
+                        fallback_payload = dict(payload)
+                        fallback_payload["response_format"] = {"type": "json_object"}
+                        resp.release()
+                        return await self._post_chat(fallback_payload, timeout)
+                    log.error("LLM HTTP request failed (status=%s)", resp.status)
+        except Exception as exc:
+            log.error("LLM unavailable (error_type=%s)", type(exc).__name__)
         return None
 
     async def _call(self, messages: list[dict], temperature: float) -> str | None:
@@ -113,7 +151,14 @@ class LLM:
             "temperature": temperature,
             "top_p": 0.9,
             "max_tokens": num_predict,
-            "response_format": {"type": "json_object"},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "lorequest_response",
+                    "strict": True,
+                    "schema": _strict_schema(schema),
+                },
+            },
         }
         return await self._post_chat(payload, timeout)
 
@@ -128,15 +173,22 @@ class LLM:
             text = cut[: end + 1] if end > 100 else cut
         return text
 
-    def valid(self, text: str) -> bool:
+    def valid(self, text: str, required_substring: str | None = None) -> bool:
+        required = self.required if required_substring is None else required_substring.lower()
         return (
             len(text) >= 20
-            and (not self.required or self.required in text.lower())
+            and (not required or required in text.lower())
             and not (self.reject_cjk and _CJK_RE.search(text))
             and not any(p.search(text) for p in self.forbidden)
         )
 
-    async def ask(self, messages: list[dict], fallback: str, validate: bool = True) -> str:
+    async def ask(
+        self,
+        messages: list[dict],
+        fallback: str,
+        validate: bool = True,
+        required_substring: str | None = None,
+    ) -> str:
         """Up to three attempts with decreasing temperature; if validation never passes, return the fallback."""
         if not validate:
             raw = await self._call(messages, 0.7)
@@ -146,7 +198,7 @@ class LLM:
             if raw is None:
                 break  # server unavailable: retries are pointless
             text = self.clean(raw)
-            if self.valid(text):
+            if self.valid(text, required_substring):
                 return text
-            log.warning("Reply failed validation, retrying: %r", text[:120])
+            log.warning("LLM reply failed validation; retrying: %s", redact_sensitive(text[:120]))
         return fallback

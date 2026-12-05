@@ -28,8 +28,9 @@ design brief -> story frame (premise, cast, outline) -> for every scene a plan, 
 a critical review of the whole quest -> rewrite of the flagged scenes. A generated pack is a normal pack: open it, edit it,
 add `image:` files (`image_prompt` holds a prompt for an image generator). Details: `src/lorequest/core/generator.py`.
 
-`/play` lists every pack under `packs/` (including `packs/generated/`) and makes the chosen one the active quest of the bot
-(the same button appears after `/create` finishes). It switches the quest for everyone; a pack per user is on the roadmap.
+`/play` lists every pack under `packs/` (including `packs/generated/`) and switches only the requesting user's quest runtime
+(the same button appears after `/create` finishes). Each user has an independent pack, LLM configuration and in-memory quest state;
+the selected pack and model preference are restored after a restart.
 
 ## How a turn works
 

@@ -1,5 +1,5 @@
 """Run: python bot.py [--pack packs/lighthouse] [--reset]   (or `python -m lorequest ...` after `pip install -e .`)
-If --pack is not provided, the bot starts in "menu only" mode (no active quest, only /create and /play)."""
+If --pack is not provided, the default demo pack at packs/lighthouse is loaded."""
 from __future__ import annotations
 
 import asyncio
@@ -10,7 +10,7 @@ from .bot.app import QuestApp
 from .config import load_settings
 from .core.llm import LLM
 from .core.pack import Pack, PackError
-from .core.store import Store
+from .core.store import Store, StoreError
 
 
 def main(argv=None):
@@ -29,6 +29,11 @@ def main(argv=None):
         except PackError as e:
             raise SystemExit(f"Pack error: {e}")
     store = Store(settings.data_dir / "quest_state.json")
+    if not settings.reset:
+        try:
+            store.load()
+        except StoreError as exc:
+            raise SystemExit(f"Saved state error: {exc}") from exc
     # LLM will be created when a pack is selected (or use a dummy for menu)
     llm = LLM(pack, settings.base_url, settings.model, settings.api_key) if pack else None
     app = QuestApp(pack, settings, store, llm)

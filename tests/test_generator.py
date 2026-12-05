@@ -1,10 +1,8 @@
 """Checks for the pack generator (no model API needed): python tests/test_generator.py"""
 import asyncio
-import copy
 import sys
 from pathlib import Path
 
-import yaml
 from aiohttp import web
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -156,6 +154,35 @@ def test_gives_up_after_three_attempts_and_cancel_works():
             pass
 
 
+
+def test_cancellation_after_last_model_response_does_not_save_pack():
+    import tempfile
+
+    req = g.GenRequest("A haunted lighthouse", 2, "Alex", careful=False)
+    cancelled = False
+
+    async def progress(stage, i, n):
+        nonlocal cancelled
+        if stage == "save":
+            cancelled = True
+
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            run(
+                g.generate_pack(
+                    gen_fakes.FakeLLM(req),
+                    req,
+                    Path(tmp),
+                    progress,
+                    cancelled=lambda: cancelled,
+                )
+            )
+            raise AssertionError("must cancel before saving")
+        except g.GenerationCancelled:
+            pass
+        assert not list(Path(tmp).iterdir())
+
+
 def test_markup_from_the_model_is_neutralised():
     import tempfile
     req = g.GenRequest("A haunted lighthouse", 2, "Alex")
@@ -194,7 +221,12 @@ def test_chat_json_http_layer():
             await runner.cleanup()
 
     assert run(go()) == '{"ok": true}'
-    assert seen[0]["response_format"]["type"] == "json_object" and seen[0]["messages"][0]["content"] == "sys"
+    response_format = seen[0]["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert response_format["json_schema"]["strict"] is True
+    assert response_format["json_schema"]["schema"]["required"] == ["ok"]
+    assert response_format["json_schema"]["schema"]["additionalProperties"] is False
+    assert seen[0]["messages"][0]["content"] == "sys"
     assert seen[0]["model"] == "fake-model"
 
 
