@@ -49,7 +49,7 @@ lorequest/
 ├── docs/pack-format.md       справочник по формату pack.yaml
 ├── tests/                    проверка паков, генератора и сквозной тест (Telegram и модель подменены)
 ├── tools/                    eval_models.py (сравнение моделей), make_demo_svg.py
-└── .env.example, config.example.json, requirements.txt, pyproject.toml
+└── .env.example, config.example.json, requirements*.txt, pyproject.toml
 ```
 
 Правило: **контент в `packs/`, поведение в `src/lorequest/`**. Для нового квеста код править не нужно.
@@ -194,17 +194,20 @@ lorequest/
 │   ├── core/                 the engine, no Telegram code
 │   │   ├── pack.py           loads and VALIDATES pack.yaml
 │   │   ├── llm.py            LLM API client (OpenAI-compatible), retries, reply checks, JSON-schema requests
-│   │   ├── generator.py      /create: generates and validates new packs
+│   │   ├── generator.py      generation orchestration, validation and pack assembly
+│   │   ├── generator_prompts.py  language assets, JSON schemas and prompt builders
 │   │   └── store.py          saved progress (JSON)
 │   └── bot/                  the Telegram layer
-│       ├── app.py            aiogram handlers, FSM, keyboards, scheduler
+│       ├── access.py         private-chat access control and per-user update locks
+│       ├── session.py        per-user mutable quest runtime
+│       ├── app.py            aiogram handlers, FSM and keyboards
 │       └── messages.py       operator and /create dialog messages (en/ru)
 ├── packs/
 │   ├── lighthouse/           demo pack «Последний свет» (The Last Light)
 │   ├── template/             commented template
 │   └── generated/            output of /create (git-ignored)
 ├── docs/pack-format.md       reference for the pack.yaml format
-├── tests/                    pack validation, generator, end-to-end flow (Telegram and the model are mocked)
+├── tests/                    pack, generator, prompt, validation, middleware and end-to-end tests
 ├── tools/                    eval_models.py (compare models), make_demo_svg.py
 └── .env.example, config.example.json, requirements.txt, pyproject.toml
 ```
@@ -303,8 +306,16 @@ Full reference: [docs/pack-format.md](docs/pack-format.md).
 
 ```powershell
 python tests\test_pack.py        # pack validation
-python tests\test_generator.py   # generator: validators, repair loop, saving, HTTP layer
-python tests\flow_test.py        # the whole quest and the /create dialog; Telegram and the model are mocked
+python tests\test_generator.py           # generator orchestration and HTTP layer
+python tests\test_generator_prompts.py   # prompt and JSON schema contracts
+python tests\test_generator_validation.py # malformed model output boundaries
+python -m unittest discover -s tests -p "test_bot_*.py" -v
+python tests\flow_test.py                # the whole quest and /create dialog; external services are mocked
+
+# Static analysis and dependency audit
+pip install -r requirements-dev.txt
+ruff check src tools tests
+pip-audit -r requirements.txt
 python tools\eval_models.py --pack packs/lighthouse modelA modelB   # compare models, writes eval_results.md
 ```
 
