@@ -167,6 +167,9 @@ async def run_pack(pack_dir, secret_phrase):
             "changing a name preserves the active quest state and choices",
         )
         check(sent(first.title), "changing a name returns the player to the current location")
+        await say(pack.ui["start_button"])
+        check(sent(first.title) and await state.get_state() == Q.playing.state,
+              "the start menu button returns to the current scene while playing")
         await say("▶️ Играть / Play")
         check(sent("Which quest") and await state.get_state() == Q.playing.state,
               "the play menu button works during an active quest")
@@ -195,6 +198,10 @@ async def run_pack(pack_dir, secret_phrase):
         check(any("fake" in t for _, _, t, _ in OUT), "the owner model button reports the current model")
         check(app.runtime_for(OWNER).llm.model == "fake" and app.store.model_of(OWNER) is None,
               "the model callback does not change or persist a model")
+
+        await say(pack.ui["start_button"])
+        check(sent(pack.ui["intro"][:12]) and await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Q.playing.state,
+              "the start menu button begins a quest from free chat")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
@@ -281,6 +288,13 @@ async def run_create():
 
         await say("▶️ Играть / Play")
         check(sent("Which quest"), "the play menu button works with no FSM state")
+        await say(app.pack.ui["start_button"])
+        check(sent(app.pack.ui["intro"][:12]), "the start menu button works with no FSM state")
+        await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).clear()
+        await say("📜 Создать историю / Create story")
+        check(await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Create.lang.state,
+              "the create menu button works with no FSM state")
+        await say("/cancel")
         await say("/create")
         check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
         create_fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
