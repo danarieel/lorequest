@@ -44,14 +44,14 @@ async def main():
                     help="base URL of an OpenAI-compatible API (default LM Studio address)")
     ap.add_argument("--api-key", default="",
                     help="API key if required (local backends often don't need one)")
-    ap.add_argument("--custom", nargs="*", default=CUSTOM_MOVES, help="custom player moves to include in the evaluation")
+    ap.add_argument("--custom-move", action="append", dest="custom", help="add a custom player move (repeatable)")
     ap.add_argument("models", nargs="+")
     a = ap.parse_args()
     pack = Pack.load(a.pack)
     cases = []
     for loc in pack.locations:
         cases += [(loc, f"option {i}", o, False) for i, o in enumerate(loc.options, 1)]
-        cases += [(loc, "custom", m, True) for m in a.custom]
+        cases += [(loc, "custom", m, True) for m in (a.custom or CUSTOM_MOVES)]
     results = {m: await run_model(pack, m, a.url, a.api_key, cases) for m in a.models}
 
     lines = ["# Model comparison\n"]
