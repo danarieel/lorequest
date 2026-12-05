@@ -1,7 +1,6 @@
 """Tests for Telegram update access middleware."""
 from __future__ import annotations
 
-import asyncio
 import unittest
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
