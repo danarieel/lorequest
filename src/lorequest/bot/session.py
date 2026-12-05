@@ -15,8 +15,8 @@ from ..core.store import Store
 class UserRuntime:
     """Mutable quest runtime isolated to one Telegram user."""
 
-    pack: Pack | None
-    llm: LLM | None
+    pack: Pack
+    llm: LLM
     used_facts: list[str] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     phrase_bag: list[str] = field(default_factory=list)
@@ -28,8 +28,8 @@ class RuntimeRegistry:
 
     def __init__(
         self,
-        pack: Pack | None,
-        llm: LLM | None,
+        pack: Pack,
+        llm: LLM,
         settings: Settings,
         store: Store,
         registry: PackRegistry,
@@ -50,11 +50,9 @@ class RuntimeRegistry:
             selected_pack_id = self.store.pack_of(user_id)
             selected_pack = self.pack_registry.load(selected_pack_id) if selected_pack_id else None
             selected_model = self.store.model_of(user_id)
-            model = selected_model or (
-                base.llm.model if base.llm is not None else self.settings.model
-            )
+            pack = selected_pack or base.pack
+            model = selected_model or base.llm.model
             if selected_pack is not None:
-                pack = selected_pack
                 cloned_llm = LLM(
                     pack,
                     self.settings.base_url,
@@ -63,14 +61,12 @@ class RuntimeRegistry:
                     self.settings.review_model,
                 )
             else:
-                cloned_llm = copy.copy(base.llm) if base.llm is not None else None
-                if cloned_llm is not None:
-                    if base.llm.reviewer is base.llm:
-                        cloned_llm.reviewer = cloned_llm
-                    else:
-                        cloned_llm.reviewer = copy.copy(base.llm.reviewer)
-                        cloned_llm.reviewer.reviewer = cloned_llm.reviewer
-            if cloned_llm is not None:
+                cloned_llm = copy.copy(base.llm)
+                if base.llm.reviewer is base.llm:
+                    cloned_llm.reviewer = cloned_llm
+                else:
+                    cloned_llm.reviewer = copy.copy(base.llm.reviewer)
+                    cloned_llm.reviewer.reviewer = cloned_llm.reviewer
                 cloned_llm.model = model
             self._runtimes[user_id] = UserRuntime(pack, cloned_llm)
         return self._runtimes[user_id]

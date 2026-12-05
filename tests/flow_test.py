@@ -14,6 +14,7 @@ from aiogram.exceptions import TelegramForbiddenError  # noqa: E402
 
 import gen_fakes  # noqa: E402
 from lorequest.bot.app import Q, QuestApp  # noqa: E402
+from lorequest.bot.states import Create  # noqa: E402
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.config import Settings  # noqa: E402
 from lorequest.core.llm import LLM  # noqa: E402
@@ -37,7 +38,9 @@ async def fake_call(self, method, request_timeout=None):
     rm = getattr(method, "reply_markup", None)
     kb = [b.text for row in rm.keyboard for b in row] if rm is not None and hasattr(rm, "keyboard") else None
     if rm is not None and hasattr(rm, "inline_keyboard"):
-        kb = [(b.text, b.callback_data) for row in rm.inline_keyboard for b in row]  # inline buttons: (label, data)
+        buttons = [b for row in rm.inline_keyboard for b in row]
+        assert all(len((b.callback_data or "").encode("utf-8")) <= 64 for b in buttons)
+        kb = [(b.text, b.callback_data) for b in buttons]  # inline buttons: (label, data)
     OUT.append((chat, name, getattr(method, "text", None) or getattr(method, "caption", None) or "", kb))
     return types.Message(message_id=1, date=dt.datetime.now(), chat=types.Chat(id=1, type="private"))
 
@@ -62,7 +65,7 @@ def make_app(pack_dir, tmp, access="owner", allowed=frozenset(), registry=None, 
                  operator_language="en", pack_dir=ROOT / pack_dir, data_dir=Path(tmp), create=create)
     llm = LLM(pack, s.base_url, s.model, s.api_key)
 
-    async def fake_ask(messages, fallback, validate=True, required_substring=None):
+    async def fake_ask(messages, fallback, validate=True, required=None):
         return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
 
     async def fake_chat_text(system, messages, think=True, temperature=0.7, num_predict=6000, timeout=900):
@@ -136,7 +139,7 @@ async def run_pack(pack_dir, secret_phrase):
         await say(pack.ui["start_button"])
         check(sent(first.title), "the start button opens the first location")
         await say(pack.ui["start_button"])
-        check(not OUT, "a repeated start button does nothing")
+        check(sent(first.title), "a repeated start button returns to the current location")
         await say(secret_phrase)
         check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
         await say("/hint")
@@ -145,6 +148,36 @@ async def run_pack(pack_dir, secret_phrase):
         check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
         await say("2")
         check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
+        state = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        before_name_change = await state.get_data()
+        await say("✏️ Сменить имя / Change name")
+        check(await state.get_state() == Q.name.state, "change-name menu button works during the story")
+        await say("▶️ Играть / Play")
+        check(sent("2-30") and await state.get_state() == Q.name.state,
+              "menu text is treated as invalid name input, not a menu action")
+        await say("")
+        check(sent("2-30") and await state.get_state() == Q.name.state,
+              "an empty hero name is rejected and leaves the input state active")
+        await say("O'Брайен")
+        after_name_change = await state.get_data()
+        check(
+            await state.get_state() == Q.playing.state
+            and after_name_change.get("stage") == before_name_change.get("stage")
+            and after_name_change.get("choices") == before_name_change.get("choices")
+            and after_name_change.get("hint_level") == before_name_change.get("hint_level")
+            and after_name_change.get("next_action") == before_name_change.get("next_action")
+            and after_name_change.get("started") == before_name_change.get("started"),
+            "changing a name preserves the active quest state and choices",
+        )
+        check(sent(first.title), "changing a name returns the player to the current location")
+        await say(pack.ui["start_button"])
+        check(sent(first.title) and await state.get_state() == Q.playing.state,
+              "the start menu button returns to the current scene while playing")
+        await say("▶️ Играть / Play")
+        check(sent("Which quest") and await state.get_state() == Q.playing.state,
+              "the play menu button works during an active quest")
+        await say("1")
+        check(sent(pack.ui["waiting_confirm"]), "changing a name preserves the pending continue action")
         for loc in pack.locations[1:]:
             await say(button())
             check(sent(loc.title), f"the button leads to '{loc.id}'")
@@ -160,19 +193,37 @@ async def run_pack(pack_dir, secret_phrase):
         check(sent(pack.ui["hint_free"]), "no hints in free chat")
         await say("hello")
         check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
+        await say("▶️ Играть / Play")
+        check(sent("Which quest") and await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Q.free.state,
+              "the play menu button works in free chat without changing the state")
         OUT.clear()
-        await say("", callback="go:model:openrouter/free")
-        check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
-        check(app.runtime_for(OWNER).llm.model == "openrouter/free", "the chosen test model was applied to the user LLM")
-        check(app.store.model_of(OWNER) == "openrouter/free", "the user's model preference is persisted")
-        restarted_app, _ = make_app(pack_dir, tmp)
-        check(restarted_app.runtime_for(OWNER).llm.model == "openrouter/free",
-              "the user's model preference is restored after restart")
+        await say("", callback="go:model")
+        check(any("owner-only-model" in t for _, _, t, _ in OUT), "the owner model button reports the current model")
+        check(app.runtime_for(OWNER).llm.model == "owner-only-model" and app.store.model_of(OWNER) is None,
+              "the model callback does not change or persist a model")
+
+        token = app._active_user.set(888)
+        try:
+            non_owner_model_buttons = [
+                button.callback_data
+                for row in app.kb_free().inline_keyboard
+                for button in row
+            ]
+        finally:
+            app._active_user.reset(token)
+        check("go:model" not in non_owner_model_buttons,
+              "the model button is hidden from non-owners")
+
+        await say(pack.ui["start_button"])
+        check(sent(pack.ui["intro"][:12]) and await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Q.playing.state,
+              "the start menu button begins a quest from free chat")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
                                              ("list", frozenset({999}), 888, False), ("anyone", frozenset(), 888, True)):
             app2, _ = make_app(pack_dir, tmp, access=access, allowed=allowed)
+            if access == "anyone":
+                check(not app2.can_switch(uid), "global pack switching is owner-only even with access=anyone")
             OUT.clear()
             u = types.Update(update_id=900 + uid, message=types.Message(
                 message_id=1, date=dt.datetime.now(dt.timezone.utc), chat=types.Chat(id=uid, type="private"),
@@ -241,8 +292,32 @@ async def run_create():
         check(sent("Choose the story language"), "the create menu callback uses the clicking user")
         await say("/cancel")
 
+        restricted, _ = make_app("packs/template", tmp, access="anyone", create="owner")
+        await say("", uid=888, application=restricted, callback="go:create")
+        check(sent("not available"), "go:create checks cb.from_user and denies a non-owner")
+        await say("", uid=888, application=restricted, callback="go:lang")
+        await say("", uid=888, application=restricted, callback="lang:ru")
+        check(restricted.store.lang(888) == "ru", "go:lang and language selection use cb.from_user")
+        await say("", uid=888, application=restricted, callback="go:start")
+        check(restricted.store.name(888) == "Alex", "go:start uses cb.from_user instead of the bot message sender")
+
+        await say("▶️ Играть / Play")
+        check(sent("Which quest"), "the play menu button works with no FSM state")
+        await say(app.pack.ui["start_button"])
+        check(sent(app.pack.ui["intro"][:12]), "the start menu button works with no FSM state")
+        await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).clear()
+        await say("📜 Создать историю / Create story")
+        check(await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Create.lang.state,
+              "the create menu button works with no FSM state")
+        await say("/cancel")
         await say("/create")
         check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
+        create_fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        await say("▶️ Играть / Play")
+        check(await create_fsm.get_state() == Create.lang.state and not sent("Which quest"),
+              "menu buttons do not intercept text while the create dialog is active")
+        await say("/cancel")
+        await say("/create")
         await say("", callback="lang:en")
         check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
         await say("x")
@@ -280,12 +355,12 @@ async def run_create():
         await say("", callback="pk:../../etc")
         check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
         await say("/play", uid=888)
-        check(sent("Which quest"), "an allowed user can choose their own quest")
+        check(sent("Only the bot owner"), "a non-owner cannot switch quests even when access=anyone")
         await say("", uid=888, callback="pk:lighthouse")
-        check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
-              "a user's pack choice does not replace the owner's pack")
+        check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/template").meta["title"],
+              "a rejected non-owner callback leaves their default pack unchanged")
         check(app.runtime_for(OWNER).pack.meta["title"] == title,
-              "switching another user's pack leaves the owner's runtime unchanged")
+              "a rejected non-owner callback leaves the owner's selected pack unchanged")
         restarted, _ = make_app(
             "packs/template",
             tmp,
@@ -295,8 +370,8 @@ async def run_create():
         )
         check(restarted.runtime_for(OWNER).pack.meta["title"] == title,
               "the selected pack is restored after an application restart")
-        check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
-              "each user's selected pack is restored independently")
+        check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/template").meta["title"],
+              "non-owner default pack state is restored independently")
 
         await say("/create")
         await say("Another topic")

@@ -1,5 +1,14 @@
 """Сообщения оператору (владельцу бота): en/ru, выбор через operator_language в config.json."""
 
+MENU_CREATE = "📜 Создать историю / Create story"
+MENU_PLAY = "▶️ Играть / Play"
+MENU_LANG = "🌐 Язык / Language"
+MENU_CHANGE_NAME = "✏️ Сменить имя / Change name"
+MENU_CREATE_TEXTS = (MENU_CREATE, "Create your own story / Создать свою историю")
+MENU_PLAY_TEXTS = (MENU_PLAY, "Play")
+MENU_LANG_TEXTS = (MENU_LANG, "Language / Язык")
+
+
 MESSAGES = {
     "en": {
         "model_down": "⚠️ The model API is not responding or model «{model}» was not found. Replies will use fallbacks.",
@@ -33,7 +42,7 @@ MESSAGES = {
         "create_done_cmd": "\nTo play it, restart the bot with:\n<code>{cmd}</code>",
         "create_failed": "❌ Could not generate the pack: {error}",
         "play_choose": "Which quest do you want to play? This changes your active quest only.",
-        "play_denied": "You are not allowed to switch quests.",
+        "play_denied": "Only the bot owner can switch quests.",
         "play_missing": "That pack could not be loaded.",
         "lang_choose": "Choose the language / Выберите язык.",
         "lang_set": "Language: {lang}",
@@ -78,7 +87,7 @@ MESSAGES = {
         "create_done_cmd": "\nЧтобы сыграть, перезапустите бота командой:\n<code>{cmd}</code>",
         "create_failed": "❌ Не удалось сгенерировать пак: {error}",
         "play_choose": "Какой квест запустить? Это переключит только ваш активный квест.",
-        "play_denied": "Вам недоступно переключение квестов.",
+        "play_denied": "Переключать квесты может только владелец бота.",
         "play_missing": "Не удалось загрузить этот пак.",
         "lang_choose": "Выберите язык / Choose the language.",
         "lang_set": "Язык: {lang}",

@@ -15,7 +15,8 @@ from aiogram.types import (
 
 from ..core.generator import MAX_SCENES, MIN_SCENES, normalize_hero, normalize_topic
 from .messages import t
-from .states import Create
+from .states import Create, Q
+from .messages import MENU_CREATE_TEXTS, MENU_PLAY_TEXTS
 
 if TYPE_CHECKING:
     from .app import QuestApp
@@ -46,14 +47,14 @@ def register_create_handlers(app: QuestApp) -> None:
                                    resize_keyboard=True, one_time_keyboard=True)
 
     @dp.message(Command("play"))
-    async def play_cmd(message: types.Message):
-        await app.start_play_menu(message)
+    async def play_menu_handler(message: types.Message):
+        await app.play_cmd(message, user=message.from_user)
 
-    @dp.message(F.text.in_(["📜 Создать историю / Create story", "Create your own story / Создать свою историю"]))
+    @dp.message(StateFilter(None, Q.playing, Q.free), F.text.in_(MENU_CREATE_TEXTS))
     async def menu_create(message: types.Message, state: FSMContext):
         await app.start_create_dialog(message, state)
 
-    @dp.message(F.text.in_(["▶️ Играть / Play", "Play"]))
+    @dp.message(StateFilter(None, Q.playing, Q.free), F.text.in_(MENU_PLAY_TEXTS))
     async def menu_play(message: types.Message):
         await app.start_play_menu(message)
 
@@ -71,14 +72,14 @@ def register_create_handlers(app: QuestApp) -> None:
         app.switch_pack(pack)
         app.store.set_pack(cb.from_user.id, cb.data[3:])
         await state.clear()
-        if cb.data[3:].startswith("generated/"):  # a pack made by /create already knows its hero
+        if cb.data[3:].startswith("generated/"):  # generated packs carry validation.required_substring from the generator
             await app.begin(chat_id, state)
         else:
             await app.ask_hero(chat_id, state, own=cb.from_user.first_name or "")
 
     @dp.message(Command("create"))
-    async def create_cmd(message: types.Message, state: FSMContext):
-        await app.start_create_dialog(message, state)
+    async def create_command_handler(message: types.Message, state: FSMContext):
+        await app.create_cmd(message, state, user=message.from_user)
 
     @dp.callback_query(Create.lang, F.data.startswith("lang:"))
     async def create_lang_pick(cb: types.CallbackQuery, state: FSMContext):

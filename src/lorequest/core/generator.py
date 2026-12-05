@@ -45,6 +45,7 @@ from .generator_prompts import (
     scene_schema,
 )
 from .llm import LLM
+from .names import name_stem
 from .pack import Pack, PackError
 from .redaction import redact_sensitive
 
@@ -132,13 +133,6 @@ def clean(text: str) -> str:
     """Remove markup the model may sneak in: Telegram would show it literally (or reject broken HTML)."""
     text = re.sub(r"[*#`{}<>]", "", str(text))
     return re.sub(r"\s+", " ", text).strip()
-
-
-def name_stem(hero: str, lang: str) -> str:
-    """Substring of the hero's name that must appear in scripted replies.
-    Russian names are inflected ("Алексу", "Алексея"), so for Russian we only require the beginning."""
-    h = hero.lower()
-    return h[: max(3, len(h) - 2)] if lang == "ru" and len(h) > 4 else h
 
 
 def _len_error(name: str, value: str, lo: int, hi: int) -> str | None:

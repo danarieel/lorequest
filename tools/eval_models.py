@@ -1,6 +1,8 @@
 """Compare OpenAI-compatible models on the same player moves (same prompts and checks as in the bot).
 
-    python tools/eval_models.py --pack packs/lighthouse --url http://localhost:11434/v1 --api-key sk-test gpt-4o-mini gpt-4
+    python tools/eval_models.py --pack packs/lighthouse --url http://localhost:11434/v1 gpt-4o-mini gpt-4
+
+The default URL is Ollama (port 11434). For LM Studio, use http://localhost:1234/v1.
 Output: eval_results.md (replies side by side, timings, fallback rate). Judge the answers blind.
 """
 import argparse
@@ -42,7 +44,7 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default="packs/lighthouse")
     ap.add_argument("--url", default="http://localhost:11434/v1",
-                    help="base URL of an OpenAI-compatible API (default LM Studio address)")
+                    help="base URL of an OpenAI-compatible API (default Ollama: http://localhost:11434/v1; LM Studio: http://localhost:1234/v1)")
     ap.add_argument("--api-key", default="",
                     help="API key if required (local backends often don't need one)")
     ap.add_argument("--custom-move", action="append", dest="custom_moves", help="additional synthetic player move; repeatable")
