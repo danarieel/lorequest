@@ -451,6 +451,18 @@ class QuestApp:
                         t(self.s.operator_language, "model_set", model=self.llm.model)
                     )
 
+        @dp.message(StateFilter(None, Q.playing, Q.free), F.text == self.ui["start_button"])
+        async def menu_start(message: types.Message, state: FSMContext):
+            current_state = await state.get_state()
+            if current_state == Q.playing.state:
+                data = await state.get_data()
+                if not data.get("started"):
+                    await self.on_choice(message, state)
+                elif data.get("stage") in {loc.id for loc in self.pack.locations}:
+                    await self.send_location(message.chat.id, self.pack.loc(data["stage"]))
+                return
+            await self.start_cmd(message, state, user=message.from_user)
+
         @dp.message(StateFilter(None, Q.playing, Q.free), F.text.in_(MENU_LANG_TEXTS))
         async def menu_lang(message: types.Message, state: FSMContext):
             await self.lang_cmd(message, state, user=message.from_user)
