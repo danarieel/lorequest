@@ -38,9 +38,32 @@ jobs:
         run: python tests/test_pack.py
       - name: Pack generator
         run: python tests/test_generator.py
+      - name: Generator prompt unit tests
+        run: python tests/test_generator_prompts.py
       - name: End-to-end flow (Telegram and the model are mocked)
         run: python tests/flow_test.py
       - name: CLI smoke tests
         run: |
           python bot.py --help
           python tools/eval_models.py --help
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install runtime and quality dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Static analysis
+        run: ruff check src tools tests
+      - name: Dependency vulnerability audit
+        run: pip-audit -r requirements.txt
