@@ -46,6 +46,7 @@ class SettingsSecurityTests(unittest.TestCase):
 
     def test_optional_string_settings_reject_non_string_values(self) -> None:
         self.assert_invalid_config({"api_key": 123}, "api_key must be a string")
+        self.assert_invalid_config({"api_key": None}, "api_key must be a string")
 
     def test_fresh_install_defaults_to_owner_only(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
