@@ -81,6 +81,10 @@ async def run_pack(pack_dir, secret_phrase):
     with tempfile.TemporaryDirectory() as tmp:
         app, pack = make_app(pack_dir, tmp)
         owner_runtime = app.runtime_for(OWNER)
+        owner_runtime.llm.model = "owner-only-model"
+        other_runtime = app.runtime_for(222)
+        check(owner_runtime.llm is not other_runtime.llm and other_runtime.llm.model == "fake",
+              "LLM configuration is isolated per user")
         owner_runtime.used_facts.append("owner-only-fact")
         token = app._active_user.set(OWNER)
         try:
