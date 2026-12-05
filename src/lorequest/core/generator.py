@@ -460,7 +460,9 @@ async def generate_pack(llm: LLM, req: GenRequest, out_root: Path, progress: Pro
                 except GenerationError as e:  # keep the earlier valid version rather than fail the whole job
                     log.warning("Could not fix scene %d: %s", i, redact_sensitive(e))
 
-    # Final step: assemble, validate with the real Pack class, write, load back
+    # Final step: honour a cancellation received after the last model response.
     await note("save", n)
+    if cancelled():
+        raise GenerationCancelled("cancelled")
     slug = slugify(frame["title"]) if re.search(r"[A-Za-zА-Яа-я]", frame["title"]) else slugify(req.theme)
     return save_pack(assemble(req, frame, scenes, slug), out_root, slug)
