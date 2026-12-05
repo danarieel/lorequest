@@ -1,6 +1,6 @@
 # lorequest
 
-Движок текстовых квестов для Telegram с локальной LLM · Telegram text-quest engine with a local LLM
+Telegram text-quest engine with a local LLM · движок текстовых квестов для Telegram с локальной LLM
 
 [English](#english) | [Русский](#русский)
 
