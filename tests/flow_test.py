@@ -242,6 +242,17 @@ async def run_create():
               "a user's pack choice does not replace the owner's pack")
         check(app.runtime_for(OWNER).pack.meta["title"] == title,
               "switching another user's pack leaves the owner's runtime unchanged")
+        restarted, _ = make_app(
+            "packs/template",
+            tmp,
+            access="anyone",
+            registry=PackRegistry(root),
+            create="allowed",
+        )
+        check(restarted.runtime_for(OWNER).pack.meta["title"] == title,
+              "the selected pack is restored after an application restart")
+        check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
+              "each user's selected pack is restored independently")
 
         await say("/create"); await say("Another topic"); await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
