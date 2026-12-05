@@ -40,6 +40,7 @@ class UserRuntime:
     pack: Pack | None
     llm: LLM | None
     used_facts: list[str] = field(default_factory=list)
+    history: list[dict] = field(default_factory=list)
     phrase_bag: list[str] = field(default_factory=list)
     last_phrase: str | None = None
 
@@ -76,6 +77,12 @@ class AccessMiddleware(BaseMiddleware):
 
     async def __call__(self, handler, event, data):
         uid = event.from_user.id if event.from_user else None
+        chat = getattr(event, "chat", None)
+        if chat is None:
+            chat = getattr(getattr(event, "message", None), "chat", None)
+        if chat is not None and chat.type != "private":
+            log.info("Ignoring updates outside private chats")
+            return None
         if not self.app.is_allowed(uid):
             log.info("Ignoring message from an unauthorized user")
             return None
@@ -101,7 +108,6 @@ class QuestApp:
         self._active_user: ContextVar[int | None] = ContextVar("lorequest_active_user", default=None)
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
-        self.history: dict[int, list[dict]] = {}
         self._gen_lock = asyncio.Lock()
         self._cancel: set[int] = set()
         self.registry = registry or PackRegistry(settings.pack_dir.parent)
@@ -156,9 +162,7 @@ class QuestApp:
         runtime.used_facts.clear()
         runtime.phrase_bag.clear()
         runtime.last_phrase = None
-        user_id = self._active_user.get()
-        if user_id is not None:
-            self.history.pop(user_id, None)
+        runtime.history.clear()
 
 
     # ---------- keyboards ----------
@@ -173,7 +177,7 @@ class QuestApp:
 
     def next_phrase(self, chat_id: int) -> str:
         """Return a shuffled continuation phrase from this user's private bag."""
-        runtime = self.runtime_for(chat_id)
+        runtime = self.runtime_for()
         if not runtime.phrase_bag:
             runtime.phrase_bag = list(self.ui["next_phrases"])
             random.shuffle(runtime.phrase_bag)
@@ -267,7 +271,7 @@ class QuestApp:
 
     async def begin(self, chat_id: int, state: FSMContext, hero: str | None = None):
         """Start a fresh story: intro text + the start button. `hero` is the name the narrator will address."""
-        self.history.pop(chat_id, None)
+        self.runtime_for().history.clear()
         if hero is None:
             hero = (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
         await self.enter_stage(state, chat_id, self.pack.first.id)
@@ -400,7 +404,7 @@ class QuestApp:
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback, required_substring=hero.lower())
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
-        fact = pack.find_fact(choice, self.runtime_for(chat_id).used_facts)
+        fact = pack.find_fact(choice, self.runtime_for().used_facts)
         if fact:
             text += "\n\n" + self.ui["fact_footnote"].format(fact=html.escape(fact))
         await message.answer(text)
@@ -434,7 +438,7 @@ class QuestApp:
         if egg:
             await message.answer(egg)
             return
-        hist = self.history.setdefault(message.chat.id, [])
+        hist = self.runtime_for().history
         hist.append({"role": "user", "content": text})
         recent = [dict(m) for m in hist[-8:]]
         free_prompt = (self.pack.free_chat.get("prompt") or "").format(hero=await self._hero(state, message.chat.id))
