@@ -326,12 +326,12 @@ async def run_create():
         await say("", callback="pk:../../etc")
         check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
         await say("/play", uid=888)
-        check(sent("Which quest"), "an allowed user can choose their own quest")
+        check(sent("Only the bot owner"), "a non-owner cannot switch quests even when access=anyone")
         await say("", uid=888, callback="pk:lighthouse")
-        check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
-              "a user's pack choice does not replace the owner's pack")
+        check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/template").meta["title"],
+              "a rejected non-owner callback leaves their default pack unchanged")
         check(app.runtime_for(OWNER).pack.meta["title"] == title,
-              "switching another user's pack leaves the owner's runtime unchanged")
+              "a rejected non-owner callback leaves the owner's selected pack unchanged")
         restarted, _ = make_app(
             "packs/template",
             tmp,
@@ -341,8 +341,8 @@ async def run_create():
         )
         check(restarted.runtime_for(OWNER).pack.meta["title"] == title,
               "the selected pack is restored after an application restart")
-        check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
-              "each user's selected pack is restored independently")
+        check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/template").meta["title"],
+              "non-owner default pack state is restored independently")
 
         await say("/create")
         await say("Another topic")
