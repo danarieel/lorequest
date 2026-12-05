@@ -229,7 +229,7 @@ async def run_create():
         await say("", callback="pk:../../etc"); check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
         await say("/play", uid=888)
         check(sent("Which quest"), "an allowed user can choose their own quest")
-        await say("", uid=888, callback=f"pk:{pack_id}")
+        await say("", uid=888, callback="pk:lighthouse")
         check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
               "a user's pack choice does not replace the owner's pack")
         check(app.runtime_for(OWNER).pack.meta["title"] == title,
