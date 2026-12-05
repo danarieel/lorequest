@@ -605,7 +605,7 @@ class QuestApp:
         return uid == self.s.owner_id
 
     def kb_packs(self) -> InlineKeyboardMarkup:
-        current = self.registry.id_of(self.pack.root) if self.pack else None
+        current = self.registry.id_of(self.pack.root)
         rows = [[InlineKeyboardButton(text=("★ " if p.id == current else "") + p.title, callback_data=f"pk:{p.id}")]
                 for p in self.registry.list() if len(p.id.encode()) <= 60]  # Telegram limits callback data to 64 bytes
         return InlineKeyboardMarkup(inline_keyboard=rows)
