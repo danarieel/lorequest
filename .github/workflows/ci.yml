@@ -40,6 +40,8 @@ jobs:
         run: python tests/test_generator.py
       - name: Generator prompt unit tests
         run: python tests/test_generator_prompts.py
+      - name: Bot middleware and session tests
+        run: python -m unittest discover -s tests -p "test_bot_*.py" -v
       - name: End-to-end flow (Telegram and the model are mocked)
         run: python tests/flow_test.py
       - name: CLI smoke tests
