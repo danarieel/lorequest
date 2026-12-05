@@ -144,6 +144,10 @@ async def run_pack(pack_dir, secret_phrase):
         check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
         await say("/hint")
         check(sent(pack.hints[0]), "/hint during the story")
+        await say("1")
+        check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
+        await say("2")
+        check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
         state = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
         before_name_change = await state.get_data()
         await say("✏️ Сменить имя / Change name")
@@ -167,9 +171,7 @@ async def run_pack(pack_dir, secret_phrase):
         check(sent("Which quest") and await state.get_state() == Q.playing.state,
               "the play menu button works during an active quest")
         await say("1")
-        check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
-        await say("2")
-        check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
+        check(sent(pack.ui["waiting_confirm"]), "changing a name preserves the pending continue action")
         for loc in pack.locations[1:]:
             await say(button())
             check(sent(loc.title), f"the button leads to '{loc.id}'")
