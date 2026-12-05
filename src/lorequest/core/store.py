@@ -34,6 +34,12 @@ class Store:
             ) from exc
         if not isinstance(data, dict):
             raise StoreError(f"State file {self.path} must contain a JSON object")
+        for section in ("stages", "packs", "langs", "names"):
+            entries = data.get(section, {})
+            if not isinstance(entries, dict):
+                raise StoreError(f"State section '{section}' in {self.path} must be a JSON object")
+            if not all(isinstance(key, str) and isinstance(value, str) for key, value in entries.items()):
+                raise StoreError(f"State section '{section}' in {self.path} must contain string keys and values")
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
