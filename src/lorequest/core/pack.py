@@ -67,6 +67,14 @@ def _norm(text: str) -> str:
 
 class Pack:
     def __init__(self, data: dict[str, Any], root: Path):
+        try:
+            self._initialize(data, root)
+        except PackError:
+            raise
+        except (KeyError, TypeError, ValueError, re.error) as exc:
+            raise PackError(f"Invalid pack structure: {exc}") from exc
+
+    def _initialize(self, data: dict[str, Any], root: Path) -> None:
         self.root = Path(root)
         self._check(data)
         self.meta = data["meta"]
@@ -108,6 +116,8 @@ class Pack:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
         except yaml.YAMLError as e:
             raise PackError(f"{path}: YAML error: {e}") from e
+        except (OSError, UnicodeDecodeError) as e:
+            raise PackError(f"{path}: cannot read pack: {e}") from e
         if not isinstance(data, dict):
             raise PackError(f"{path}: the root must be a mapping")
         return cls(data, folder)
@@ -121,31 +131,77 @@ class Pack:
             for k in keys:
                 if k not in data[section]:
                     raise PackError(f"Section '{section}' has no key '{k}'")
-        if not data["ui"]["next_phrases"]:
-            raise PackError("ui.next_phrases must not be empty")
+        if not isinstance(data["ui"]["next_phrases"], list) or not data["ui"]["next_phrases"]:
+            raise PackError("ui.next_phrases must be a non-empty list")
+        if not all(isinstance(item, str) and item.strip() for item in data["ui"]["next_phrases"]):
+            raise PackError("ui.next_phrases must contain non-empty strings")
         locs = data.get("locations")
         if not isinstance(locs, list) or not locs:
             raise PackError("At least one location is required in 'locations'")
         seen = set()
         for i, loc in enumerate(locs, 1):
+            if not isinstance(loc, dict):
+                raise PackError(f"Location #{i} must be a mapping")
             for k in LOCATION_KEYS:
                 if k not in loc:
                     raise PackError(f"Location #{i} has no key '{k}'")
+            if not isinstance(loc["id"], str) or not loc["id"].strip():
+                raise PackError(f"Location #{i}: 'id' must be a non-empty string")
             if loc["id"] in seen:
                 raise PackError(f"Duplicate location id: {loc['id']}")
             seen.add(loc["id"])
-            if not 2 <= len(loc["options"]) <= 5:
+            if not isinstance(loc["options"], list) or not 2 <= len(loc["options"]) <= 5:
                 raise PackError(f"Location {loc['id']}: it needs 2 to 5 ready-made options")
-        for i, f in enumerate(data.get("facts") or [], 1):
-            if "text" not in f or not f.get("triggers"):
-                raise PackError(f"facts #{i}: 'text' and a non-empty 'triggers' are required")
-        for i, e in enumerate(data.get("easter_eggs") or [], 1):
-            if "reply" not in e or not (e.get("triggers") or e.get("patterns")):
-                raise PackError(f"easter_eggs #{i}: 'reply' and 'triggers' or 'patterns' are required")
+            if not all(isinstance(option, str) and option.strip() for option in loc["options"]):
+                raise PackError(f"Location {loc['id']}: every option must be a non-empty string")
+        facts = data.get("facts") or []
+        if not isinstance(facts, list):
+            raise PackError("'facts' must be a list")
+        for i, fact in enumerate(facts, 1):
+            if not isinstance(fact, dict) or not isinstance(fact.get("text"), str):
+                raise PackError(f"facts #{i}: 'text' must be a string")
+            triggers = fact.get("triggers")
+            if not isinstance(triggers, list) or not triggers or not all(isinstance(item, str) for item in triggers):
+                raise PackError(f"facts #{i}: 'triggers' must be a non-empty list of strings")
+        eggs = data.get("easter_eggs") or []
+        if not isinstance(eggs, list):
+            raise PackError("'easter_eggs' must be a list")
+        for i, egg in enumerate(eggs, 1):
+            if not isinstance(egg, dict) or not isinstance(egg.get("reply"), str):
+                raise PackError(f"easter_eggs #{i}: 'reply' must be a string")
+            triggers, patterns = egg.get("triggers") or [], egg.get("patterns") or []
+            if not triggers and not patterns:
+                raise PackError(f"easter_eggs #{i}: 'triggers' or 'patterns' are required")
+            if not isinstance(triggers, list) or not all(isinstance(item, str) for item in triggers):
+                raise PackError(f"easter_eggs #{i}: 'triggers' must be a list of strings")
+            if not isinstance(patterns, list) or not all(isinstance(item, str) for item in patterns):
+                raise PackError(f"easter_eggs #{i}: 'patterns' must be a list of strings")
         if data.get("secret_ending"):
+            secret = data["secret_ending"]
+            if not isinstance(secret, dict):
+                raise PackError("'secret_ending' must be a mapping")
             for k in ("location", "patterns", "text"):
-                if k not in data["secret_ending"]:
+                if k not in secret:
                     raise PackError(f"'secret_ending' has no key '{k}'")
+            if not isinstance(secret["patterns"], list) or not secret["patterns"] or not all(
+                isinstance(pattern, str) for pattern in secret["patterns"]
+            ):
+                raise PackError("'secret_ending.patterns' must be a non-empty list of strings")
+            if not isinstance(secret["text"], str):
+                raise PackError("'secret_ending.text' must be a string")
+        validation = data.get("validation") or {}
+        if not isinstance(validation, dict):
+            raise PackError("'validation' must be a mapping")
+        forbidden = validation.get("forbidden_patterns") or []
+        if not isinstance(forbidden, list) or not all(isinstance(pattern, str) for pattern in forbidden):
+            raise PackError("'validation.forbidden_patterns' must be a list of strings")
+        if "max_chars" in validation and (
+            not isinstance(validation["max_chars"], int) or validation["max_chars"] < 1
+        ):
+            raise PackError("'validation.max_chars' must be a positive integer")
+        hints = data.get("hints") or []
+        if not isinstance(hints, list) or not all(isinstance(hint, str) for hint in hints):
+            raise PackError("'hints' must be a list of strings")
         if data["ui"].get("fact_footnote") is None and data.get("facts"):
             raise PackError("'facts' are defined but ui.fact_footnote is missing")
 
