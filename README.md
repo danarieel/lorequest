@@ -93,6 +93,7 @@ OPENAI_REVIEW_MODEL=            # необязательно; отдельная
 |---|---|
 | `access` | Кто может писать боту: `owner` (по умолчанию), `list` (+ `allowed_ids`), `anyone` |
 | `create` | Кто может вызывать `/create`: `owner` (по умолчанию), `allowed`, `off` |
+| `review_model` / `OPENAI_REVIEW_MODEL` | Необязательная модель-рецензент; генератор `/create` её пока не использует |
 | `operator_language` | Язык сообщений оператору: `en` или `ru` |
 
 При `access=anyone` бот принимает сообщения от всех пользователей. Если `OPENAI_BASE_URL` указывает не на `localhost`, `127.0.0.1`, `::1` или домен `.local`, при старте появится предупреждение о возможных расходах на API. Дефолты `access` и `create` — `owner`; `/play` всегда доступна только владельцу.
@@ -258,6 +259,7 @@ OPENAI_REVIEW_MODEL=        # optional reviewer client model; the pack generator
 |---|---|
 | `access` | Who may talk to the bot: `owner` (default), `list` (+ `allowed_ids`), `anyone` |
 | `create` | Who may use `/create`: `owner` (default), `allowed`, `off` |
+| `review_model` / `OPENAI_REVIEW_MODEL` | Optional reviewer model; not used by the `/create` generator yet |
 | `operator_language` | Language of operator messages: `en` or `ru` |
 
 With `access=anyone`, anyone can send requests to the bot. If `OPENAI_BASE_URL` is not a local endpoint (`localhost`, `127.0.0.1`, `::1`, or a `.local` host), startup logs a warning because requests may incur API costs. The defaults for `access` and `create` are `owner`; `/play` is always restricted to the owner.
