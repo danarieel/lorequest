@@ -56,7 +56,6 @@ class LLM:
             else self
         )
         v = pack.validation
-        self.required = (v.get("required_substring") or "").lower()
         self.forbidden = [re.compile(p, re.I) for p in v.get("forbidden_patterns", [])]
         self.reject_cjk = bool(v.get("reject_cjk", True))
         self.max_chars = int(v.get("max_chars", 450))
@@ -178,7 +177,11 @@ class LLM:
         return text
 
     def valid(self, text: str, required: str | None = None) -> bool:
-        required_text = self.required if required is None else required.lower()
+        required_text = (
+            (self.pack.validation.get("required_substring") or "").lower()
+            if required is None
+            else required.lower()
+        )
         return (
             len(text) >= 20
             and (not required_text or required_text in text.lower())
