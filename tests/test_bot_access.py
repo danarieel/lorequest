@@ -154,7 +154,7 @@ class AccessMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         first = asyncio.create_task(middleware(first_handler, make_event(uid=123), {}))
         await first_started.wait()
         cancel = asyncio.create_task(
-            middleware(cancel_handler, make_event(uid=123, text="/cancel"), {})
+            middleware(cancel_handler, make_event(uid=123, text="/cancel@LoreQuestBot"), {})
         )
         await asyncio.wait_for(cancel_started.wait(), timeout=1)
         await cancel
