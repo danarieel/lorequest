@@ -4,13 +4,13 @@ from __future__ import annotations
 import copy
 import json
 import os
-import tempfile
 import sys
-import yaml
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -19,6 +19,8 @@ from lorequest.core.llm import LLM  # noqa: E402
 from lorequest.core.pack import Pack, PackError  # noqa: E402
 from lorequest.core.redaction import redact_sensitive  # noqa: E402
 from lorequest.core.store import Store, StoreError  # noqa: E402
+
+
 class SettingsSecurityTests(unittest.TestCase):
     def assert_invalid_config(self, config: dict, expected_message: str) -> None:
         with tempfile.TemporaryDirectory() as temporary:
