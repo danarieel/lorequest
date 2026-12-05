@@ -80,12 +80,15 @@ async def run_pack(pack_dir, secret_phrase):
     print(f"\n== {pack_dir}: normal mode (/start starts the quest)")
     with tempfile.TemporaryDirectory() as tmp:
         app, pack = make_app(pack_dir, tmp)
-        app.used_facts[OWNER] = ["owner-only-fact"]
+        owner_runtime = app.runtime_for(OWNER)
+        owner_runtime.used_facts.append("owner-only-fact")
         app.next_phrase(OWNER)
         app.next_phrase(222)
-        check(app._bag[OWNER] is not app._bag[222], "continuation phrase bags are isolated per chat")
-        check(app.used_facts[OWNER] == ["owner-only-fact"] and 222 not in app.used_facts,
-              "verified-fact rotation is isolated per chat")
+        other_runtime = app.runtime_for(222)
+        check(owner_runtime.phrase_bag is not other_runtime.phrase_bag,
+              "continuation phrase bags are isolated per user")
+        check(owner_runtime.used_facts == ["owner-only-fact"] and not other_runtime.used_facts,
+              "verified-fact rotation is isolated per user")
         n = 0
 
         async def say(text, uid=OWNER, age=0, callback=None):
@@ -136,7 +139,7 @@ async def run_pack(pack_dir, secret_phrase):
         OUT.clear()
         await say("", callback="go:model:openrouter/free")
         check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
-        check(app.s.model == "openrouter/free", "the chosen test model was applied to the LLM")
+        check(app.runtime_for(OWNER).llm.model == "openrouter/free", "the chosen test model was applied to the user LLM")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
@@ -222,8 +225,8 @@ async def run_create():
         check(any(isinstance(kb, list) and any(d == f"pk:{pack_id}" for _, d in kb) for _, _, _, kb in OUT), "the generated quest is in the /play list")
         await say("", callback=f"pk:{pack_id}")
         title = Pack.load(folders[0]).meta["title"]
-        check(app.pack.meta["title"] == title and sent(app.pack.ui["intro"][:6]), "pressing a quest switches the active pack and starts it")
-        await say("", callback="pk:../../etc"); check(app.pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
+        check(app.runtime_for(OWNER).pack.meta["title"] == title and sent(app.runtime_for(OWNER).pack.ui["intro"][:6]), "pressing a quest switches only this user pack and starts it")
+        await say("", callback="pk:../../etc"); check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
         await say("/play", uid=888, application=make_app("packs/template", tmp, access="anyone", create="allowed")[0])
         check(sent("Only the owner"), "other users cannot switch the quest when create=owner")
 
