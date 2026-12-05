@@ -117,7 +117,7 @@ def load_settings(argv=None) -> Settings:
         raise SystemExit("config.json: owner_id must be non-negative and allowed_ids must be positive")
 
     for key in ("model", "base_url", "api_key", "review_model", "generated_dir"):
-        if cfg.get(key) is not None and not isinstance(cfg[key], str):
+        if key in cfg and not isinstance(cfg[key], str):
             raise SystemExit(f"config.json: {key} must be a string")
     if not isinstance(cfg["operator_language"], str) or cfg["operator_language"] not in ("en", "ru"):
         raise SystemExit('config.json: "operator_language" must be "en" or "ru"')
