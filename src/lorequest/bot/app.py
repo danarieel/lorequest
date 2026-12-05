@@ -744,10 +744,15 @@ class QuestApp:
         chat_id = message.chat.id
         req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"], tone=data.get("tone"), language=lang)
         await state.set_state(Create.working)
+        self._cancel.discard(chat_id)
         if self._gen_lock.locked():
             await message.answer(t(lang, "create_queue"), reply_markup=ReplyKeyboardRemove())
         async with self._gen_lock:
-            self._cancel.discard(chat_id)
+            if chat_id in self._cancel:
+                self._cancel.discard(chat_id)
+                await message.answer(t(lang, "create_cancelled"))
+                await state.clear()
+                return
             status = await message.answer(t(lang, "create_progress_brief"), reply_markup=ReplyKeyboardRemove())
             started = time.time()
 
