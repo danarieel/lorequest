@@ -163,6 +163,9 @@ async def run_pack(pack_dir, secret_phrase):
             "changing a name preserves the active quest state and choices",
         )
         check(sent(first.title), "changing a name returns the player to the current location")
+        await say("▶️ Играть / Play")
+        check(sent("Which quest") and await state.get_state() == Q.playing.state,
+              "the play menu button works during an active quest")
         await say("1")
         check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
         await say("2")
