@@ -1,10 +1,12 @@
 """Telegram update access control middleware."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Protocol
+from weakref import WeakValueDictionary
 
 from aiogram import BaseMiddleware
 
@@ -25,6 +27,7 @@ class AccessMiddleware(BaseMiddleware):
 
     def __init__(self, app: AccessApp) -> None:
         self.app = app
+        self._locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
 
     async def __call__(self, handler, event, data):
         user = getattr(event, "from_user", None)
@@ -47,8 +50,14 @@ class AccessMiddleware(BaseMiddleware):
                 log.info("Ignoring stale /start (%.0f s)", age)
                 return None
 
-        token = self.app._active_user.set(uid)
-        try:
-            return await handler(event, data)
-        finally:
-            self.app._active_user.reset(token)
+        lock = self._locks.get(uid)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[uid] = lock
+
+        async with lock:
+            token = self.app._active_user.set(uid)
+            try:
+                return await handler(event, data)
+            finally:
+                self.app._active_user.reset(token)
