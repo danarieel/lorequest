@@ -26,7 +26,7 @@ from ..core.llm import LLM
 from ..core.registry import PackRegistry
 from .messages import t
 from ..core.pack import Location, Pack
-from ..core.store import Store
+from ..core.store import Store, StoreError
 
 log = logging.getLogger("lorequest")
 FREE = "free"
@@ -786,6 +786,12 @@ class QuestApp:
         if s.reset:
             self.store.reset()
             log.info("Saved progress removed (--reset)")
+        try:
+            self.store.load()
+        except StoreError as exc:
+            raise SystemExit(
+                f"Saved state is invalid: {exc}. Back up the state file and repair it, or restart with --reset."
+            ) from exc
         model_ok = await self.llm.wait_ready() and await self.llm.ping()
         if not model_ok:
             log.error("Model API is not responding or the model is not found: %s", s.model)
