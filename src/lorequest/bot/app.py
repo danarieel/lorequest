@@ -239,14 +239,12 @@ class QuestApp:
 
     def kb_free(self) -> InlineKeyboardMarkup:
         """Inline buttons in free chat: change the test model, or restart the quest (no admin /start needed to exit)."""
-        rows = []
-        if self.s.access == "owner":
-            rows.append([
-                InlineKeyboardButton(
-                    text=f"🔍 Модель: {self.llm.model if self.llm else self.s.model}",
-                    callback_data=f"go:model:{self.llm.model if self.llm else self.s.model}",
-                )
-            ])
+        rows = [[
+            InlineKeyboardButton(
+                text=f"🔍 Модель: {self.llm.model if self.llm else self.s.model}",
+                callback_data=f"go:model:{self.llm.model if self.llm else self.s.model}",
+            )
+        ]]
         rows.append([
             InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")
         ])
@@ -544,7 +542,7 @@ class QuestApp:
                 model = action[len("model:"):]
                 if model:
                     if self.llm is not None:
-                    self.llm.model = model
+                        self.llm.model = model
                     await cb.message.answer(t(self.s.operator_language, "model_set", model=model))
 
         @dp.message(Q.playing, F.text)
@@ -602,7 +600,7 @@ class QuestApp:
         return uid == self.s.owner_id if policy == "owner" else self.is_allowed(uid)
 
     def can_switch(self, uid: int | None) -> bool:
-        """Only the owner may switch the global pack until runtimes are isolated per user."""
+        """Any authorized user may switch their own isolated pack runtime."""
         return self.is_allowed(uid)
 
     def kb_packs(self) -> InlineKeyboardMarkup:
