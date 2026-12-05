@@ -74,7 +74,7 @@ class LLM:
                     # Provider error bodies may echo prompts, user data, or credentials.
                     # Keep logs useful without persisting untrusted response content.
                     log.error("LLM HTTP request failed (status=%s)", resp.status)
-        except Exception:
+        except Exception as exc:
             log.error("LLM unavailable (error_type=%s)", type(exc).__name__)
         return None
 
