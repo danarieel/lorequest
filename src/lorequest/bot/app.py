@@ -134,9 +134,10 @@ class QuestApp:
             pack = base.pack
             selected_pack_id = self.store.pack_of(user_id)
             selected_pack = self.registry.load(selected_pack_id) if selected_pack_id else None
+            selected_model = self.store.model_of(user_id)
+            model = selected_model or (base.llm.model if base.llm is not None else self.s.model)
             if selected_pack is not None:
                 pack = selected_pack
-                model = base.llm.model if base.llm is not None else self.s.model
                 cloned_llm = LLM(
                     pack,
                     self.s.base_url,
@@ -561,6 +562,7 @@ class QuestApp:
                 if model:
                     if self.llm is not None:
                         self.llm.model = model
+                    self.store.set_model(cb.from_user.id, model)
                     await cb.message.answer(t(self.s.operator_language, "model_set", model=model))
 
         @dp.message(Q.playing, F.text)
