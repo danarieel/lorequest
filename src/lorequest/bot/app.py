@@ -152,6 +152,8 @@ class QuestApp:
                         cloned_llm.reviewer = cloned_llm
                     else:
                         cloned_llm.reviewer = copy.copy(base.llm.reviewer)
+            if cloned_llm is not None:
+                cloned_llm.model = model
             self._runtimes[user_id] = UserRuntime(pack, cloned_llm)
         return self._runtimes[user_id]
 
