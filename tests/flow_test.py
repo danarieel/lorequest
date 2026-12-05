@@ -198,6 +198,12 @@ async def run_create():
         app.llm.chat_json, app.llm.chat_text = fake.chat_json, fake.chat_text
         n = 500
 
+        await say("", callback="go:start")
+        check(sent("Choose the story language"), "the start menu callback uses the clicking user")
+        await say("", callback="go:create")
+        check(sent("Choose the story language"), "the create menu callback uses the clicking user")
+        await say("/cancel")
+
         async def say(text, uid=OWNER, application=None, first_name="Alex", callback=None):
             nonlocal n
             n += 1
@@ -206,7 +212,8 @@ async def run_create():
             user = types.User(id=uid, is_bot=False, first_name=first_name)
             chat = types.Chat(id=uid, type="private")
             if callback:
-                msg = types.Message(message_id=n, date=dt.datetime.now(dt.timezone.utc), chat=chat, from_user=user, text="x")
+                bot_user = types.User(id=999999, is_bot=True, first_name="QuestBot")
+                msg = types.Message(message_id=n, date=dt.datetime.now(dt.timezone.utc), chat=chat, from_user=bot_user, text="x")
                 u = types.Update(update_id=n, callback_query=types.CallbackQuery(id=str(n), from_user=user, chat_instance="c", message=msg, data=callback))
             else:
                 ents = [types.MessageEntity(type="bot_command", offset=0, length=len(text.split()[0]))] if text.startswith("/") else None
