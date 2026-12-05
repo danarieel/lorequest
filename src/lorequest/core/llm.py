@@ -56,7 +56,7 @@ class LLM:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    async def _post_chat(self, payload: dict, timeout: int = 90) -> str | None:
+    async def _post_chat(self, payload: dict, timeout: int = 90, fallback_payload: dict | None = None) -> str | None:
         """POST /chat/completions. Return message text, or None on transport/API failure."""
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
@@ -67,7 +67,22 @@ class LLM:
                         if choices:
                             return choices[0].get("message", {}).get("content", "")
                         return ""
-                    log.error("LLM HTTP %s: %s", response.status, await response.text())
+                    error_body = await response.text()
+                    if fallback_payload is not None and response.status in (400, 404, 422):
+                        log.warning("LLM rejected structured output (%s); retrying with JSON mode", response.status)
+                        async with session.post(
+                            f"{self.base}/chat/completions",
+                            json=fallback_payload,
+                            headers=self._headers(),
+                        ) as fallback_response:
+                            if fallback_response.status == 200:
+                                data = await fallback_response.json()
+                                choices = data.get("choices") or []
+                                return choices[0].get("message", {}).get("content", "") if choices else ""
+                            log.error("LLM JSON-mode fallback HTTP %s: %s",
+                                      fallback_response.status, await fallback_response.text())
+                    else:
+                        log.error("LLM HTTP %s: %s", response.status, error_body)
         except Exception:
             log.exception("LLM unavailable")
         return None
@@ -100,9 +115,10 @@ class LLM:
     async def chat_json(self, system: str, messages: list[dict], schema: dict, temperature: float = 0.7,
                         num_predict: int = 1800, timeout: int = 240) -> str | None:
         """Request output constrained by the supplied JSON schema."""
+        messages_payload = [{"role": "system", "content": system}, *messages]
         payload = {
             "model": self.model,
-            "messages": [{"role": "system", "content": system}, *messages],
+            "messages": messages_payload,
             "stream": False,
             "temperature": temperature,
             "top_p": 0.9,
@@ -116,7 +132,8 @@ class LLM:
                 },
             },
         }
-        return await self._post_chat(payload, timeout)
+        fallback_payload = {**payload, "response_format": {"type": "json_object"}}
+        return await self._post_chat(payload, timeout, fallback_payload=fallback_payload)
 
     def clean(self, text: str) -> str:
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
