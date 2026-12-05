@@ -52,6 +52,14 @@ def test_reviewer_reuses_main_llm_when_model_is_unchanged():
     assert separate.reviewer.model == "m2"
 
 
+def test_llm_required_substring_is_request_scoped():
+    pack = Pack.load(ROOT / "packs/template")
+    llm = LLM(pack, "http://localhost/v1", "m", "")
+    reply = "The narrator addresses Bob directly in this sufficiently long reply."
+    assert llm.valid(reply, required="Bob")
+    assert not llm.valid(reply, required="Alice")
+
+
 def test_validators_explain_what_is_wrong():
     req = g.GenRequest("A haunted lighthouse", 3, "Alex")
     good = gen_fakes.scene(req, 1)
