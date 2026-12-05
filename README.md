@@ -1,8 +1,8 @@
 # lorequest
 
-[EN](#english) | [RU](#русский)
+[EN](#english) | [RU](#russian)
 
-## English
+<a id="english"></a>
 
 Telegram text-quest engine with a local LLM.
 
@@ -11,7 +11,7 @@ Telegram text-quest engine with a local LLM.
 <p align="center"><img src="docs/demo.svg" alt="Sample session / Пример сессии" width="640"></p>
 <p align="center"><sub>Illustrative session / Иллюстрация: authored text comes from <code>packs/lighthouse</code>; lines marked ✦ are model output and vary. Rebuild: <code>python tools/make_demo_svg.py</code></sub></p>
 
-### What it is
+## What it is
 
 `lorequest` is a Telegram text-quest engine built on `aiogram`. The plot is written in advance and lives in YAML packs (`packs/`); the game logic is Python (`src/`). An OpenAI-compatible model (or a local OpenAI-compatible client) only writes the narrator's commentary, short "bridges" after free-text moves, a final verdict and the free chat after the ending. Every model reply is cleaned and validated, so a small model cannot drag the story off course.
 
@@ -28,7 +28,7 @@ Telegram text-quest engine with a local LLM.
 
 Also: isolated runtime state and model preferences with restart recovery, a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
 
-### Project structure
+## Project structure
 
 ```
 lorequest/
@@ -63,7 +63,7 @@ lorequest/
 
 Rule of thumb: **content goes in `packs/`, behaviour goes in `src/lorequest/`**. A new quest never needs engine changes.
 
-### Run locally
+## Run locally
 
 You need Python 3.10+, an OpenAI-compatible API with a model, and a bot token from [@BotFather](https://t.me/BotFather).
 
@@ -114,7 +114,7 @@ Open the bot in Telegram and press `/start`. The hero name is taken from the Tel
 
 Also: the demo pack is short and authored; the narrator's replies vary (they are model output) but the scenes themselves are fixed by the pack.
 
-### Create your own quest
+## Create your own quest
 
 **By hand.** Copy the template and edit `pack.yaml`:
 
@@ -155,7 +155,7 @@ Full reference: [docs/pack-format.md](docs/pack-format.md).
 
 **With `/create`.** Send `/create` and complete the dialog: choose the story language, describe the topic, select a genre (or any genre), choose the scene count (2-6), enter the hero's name, and confirm generation. The model creates a story frame and scenes as schema-constrained JSON objects; each response is validated and rejected output is sent back with the validation error (up to 3 attempts). The code assembles and validates the pack with `Pack`, then saves it to `packs/generated/<name>/pack.yaml`. Use `/play` to select a pack; this command is restricted to the owner.
 
-### Tests
+## Tests
 
 ```powershell
 python tests\test_pack.py        # pack validation
@@ -173,7 +173,7 @@ pip-audit -r requirements.txt
 python tools\eval_models.py --pack packs/lighthouse modelA modelB   # Ollama default: localhost:11434; LM Studio: --url http://localhost:1234/v1
 ```
 
-### Roadmap
+## Roadmap
 
 - Image generation from `image_prompt` with automatic `image` wiring.
 - A dedicated policy for per-user pack selection; current `/play` access remains owner-only.
@@ -181,15 +181,17 @@ python tools\eval_models.py --pack packs/lighthouse modelA modelB   # Ollama def
 - A rolling summary for long chats, more validators, a pack linter.
 - Other LLM backends, a webhook mode, a database instead of JSON.
 
-### License
+## License
 
 MIT. Check the license of the model you run. Keep the bot token only in `.env`; if it ever reaches a public place, revoke it in @BotFather immediately.
 
 ---
 
-## Русский
+---
 
-### Что это
+<a id="russian"></a>
+
+## Что это
 
 `lorequest` — движок текстовых квестов для Telegram на `aiogram`. Сюжет написан заранее и хранится в YAML-паках (`packs/`), логика игры — в Python (`src/`). Модель (OpenAI-совместимый API или локальный OpenAI-совместимый клиент) пишет только комментарии рассказчика, «мостики» после свободных ходов, финальный вердикт и свободный чат после концовки. Каждый ответ модели чистится и проверяется, поэтому небольшая локальная модель не уводит историю в сторону.
 
@@ -206,7 +208,7 @@ MIT. Check the license of the model you run. Keep the bot token only in `.env`; 
 
 Дополнительно: изолированное состояние runtime и предпочтения модели с восстановлением после перезапуска, кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON.
 
-### Структура проекта
+## Структура проекта
 
 ```
 lorequest/
@@ -241,7 +243,7 @@ lorequest/
 
 Правило: **контент в `packs/`, поведение в `src/lorequest/`**. Для нового квеста код править не нужно.
 
-### Запуск локально
+## Запуск локально
 
 Нужны: Python 3.10+, OpenAI-совместимый API с доступной моделью, токен бота от [@BotFather](https://t.me/BotFather).
 
@@ -290,7 +292,7 @@ python bot.py --reset                  # стереть сохранённый �
 
 **О слабой модели.** Модель пишет только комментарии рассказчика, но на небольшой локальной модели эти тексты могут получаться несвязными, повторяющимися или не по тону. Перед игрой проверьте модель: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, а для своих квестов — более сильную модель или более строгие промпты (см. `docs/pack-format.md`). Если модель не отвечает, бот подставляет авторские заготовки, и игра продолжается без разрушений сюжета.
 
-### Как создать свой квест
+## Как создать свой квест
 
 **Вручную.** Скопируйте шаблон и отредактируйте `pack.yaml`:
 
@@ -331,7 +333,7 @@ locations:
 
 **Через `/create`.** Отправьте боту `/create` и пройдите диалог: выберите язык истории, опишите тему, выберите жанр (или любой), укажите число сцен (2-6), введите имя героя и подтвердите генерацию. Модель создаёт каркас и сцены в виде JSON-объектов по схеме; каждый ответ проверяется, а отклонённый возвращается модели с ошибкой (до 3 попыток). Код собирает пак, проверяет его классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Для выбора пака используйте `/play`; команда доступна только владельцу.
 
-### Тесты
+## Тесты
 
 ```powershell
 python tests\test_pack.py        # валидация паков
@@ -340,13 +342,13 @@ python tests\flow_test.py        # весь квест и диалог /create; 
 python tools\eval_models.py --pack packs/lighthouse модель1 модель2   # Ollama default: localhost:11434; LM Studio: --url http://localhost:1234/v1
 ```
 
-### Планы
+## Планы
 
 - Генерация картинок по `image_prompt` и автоподстановка в `image`.
 - Необязательный полностью генеративный режим: модель ведёт сцены по скелету актов в рамках схемы.
 - Краткое резюме для длинных чатов, больше валидаторов, линтер паков.
 - Другие LLM-бэкенды, webhook-режим, БД вместо JSON.
 
-### Лицензия
+## Лицензия
 
 MIT. Лицензию используемой модели проверяйте отдельно. Токен бота хранить только в `.env`; если он попал в публичное место — сразу перевыпустить в @BotFather.
