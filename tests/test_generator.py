@@ -172,6 +172,7 @@ def test_markup_from_the_model_is_neutralised():
 def test_chat_json_http_layer():
     """The real LLM.chat_json against a tiny fake OpenAI-compatible API: posts /chat/completions with response_format."""
     seen = []
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
 
     async def handler(request):
         payload = await request.json()
@@ -188,7 +189,6 @@ def test_chat_json_http_layer():
         port = site._server.sockets[0].getsockname()[1]
         try:
             llm = LLM(Pack.load(ROOT / "packs/template"), f"http://127.0.0.1:{port}/v1", "fake-model", "sk-test")
-            schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
             return await llm.chat_json("sys", [{"role": "user", "content": "hi"}], schema)
         finally:
             await runner.cleanup()
