@@ -1,6 +1,7 @@
 """Synthetic security and persistence regression tests."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -14,8 +15,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lorequest.config import load_settings
 from lorequest.core.llm import LLM
-from lorequest.core.pack import Pack
+from lorequest.core.pack import Pack, PackError
 from lorequest.core.store import Store, StoreError
+import yaml
 
 
 class SettingsSecurityTests(unittest.TestCase):
@@ -96,6 +98,37 @@ class LLMConfigurationTests(unittest.TestCase):
         self.assertEqual(llm.reviewer.model, "reviewer")
         self.assertIs(llm.reviewer.reviewer, llm.reviewer)
 
+
+
+class PackValidationSecurityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        source = ROOT / "packs" / "template" / "pack.yaml"
+        self.data = yaml.safe_load(source.read_text(encoding="utf-8"))
+        self.root = source.parent
+
+    def test_non_mapping_location_is_rejected(self) -> None:
+        data = copy.deepcopy(self.data)
+        data["locations"][0] = "not-a-location"
+        with self.assertRaises(PackError):
+            Pack(data, self.root)
+
+    def test_non_list_options_are_rejected(self) -> None:
+        data = copy.deepcopy(self.data)
+        data["locations"][0]["options"] = "one, two"
+        with self.assertRaises(PackError):
+            Pack(data, self.root)
+
+    def test_invalid_regex_is_reported_as_pack_error(self) -> None:
+        data = copy.deepcopy(self.data)
+        data["easter_eggs"] = [{"reply": "synthetic", "patterns": ["["]}]
+        with self.assertRaises(PackError):
+            Pack(data, self.root)
+
+    def test_image_traversal_is_rejected(self) -> None:
+        data = copy.deepcopy(self.data)
+        data["locations"][0]["image"] = "../outside.png"
+        with self.assertRaises(PackError):
+            Pack(data, self.root)
 
 if __name__ == "__main__":
     unittest.main()
