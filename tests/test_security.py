@@ -71,13 +71,14 @@ class StoreSecurityTests(unittest.TestCase):
                 ("packs", store.set_pack),
                 ("langs", store.set_lang),
                 ("names", store.set_name),
+                ("models", store.set_model),
             ):
                 setter(101, "private-value")
                 setter(202, "keep-value")
 
             store.forget_user(101)
             state = store.load()
-            for section in ("stages", "packs", "langs", "names"):
+            for section in ("stages", "packs", "langs", "names", "models"):
                 self.assertNotIn("101", state[section])
                 self.assertEqual(state[section]["202"], "keep-value")
 
