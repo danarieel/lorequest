@@ -9,11 +9,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from lorequest.bot.session import RuntimeRegistry, UserRuntime  # noqa: E402
+from lorequest.core.llm import LLM  # noqa: E402
+from lorequest.core.pack import Pack  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+PACK = Pack.load(ROOT / "packs" / "template")
+
+
+def make_llm() -> LLM:
+    return LLM(PACK, "http://localhost/v1", "synthetic-model")
 
 class UserRuntimeTests(unittest.TestCase):
     def test_mutable_state_is_not_shared_between_instances(self) -> None:
-        first = UserRuntime(pack=None, llm=None)
-        second = UserRuntime(pack=None, llm=None)
+        first = UserRuntime(pack=PACK, llm=make_llm())
+        second = UserRuntime(pack=PACK, llm=make_llm())
 
         first.used_facts.append("synthetic fact")
         first.history.append({"role": "user", "content": "synthetic"})
@@ -44,8 +53,8 @@ class UserRuntimeTests(unittest.TestCase):
             review_model="",
         )
         sessions = RuntimeRegistry(
-            pack=None,
-            llm=None,
+            pack=PACK,
+            llm=make_llm(),
             settings=settings,
             store=FakeStore(),
             registry=FakePackRegistry(),
