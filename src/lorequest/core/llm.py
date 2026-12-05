@@ -99,7 +99,7 @@ class LLM:
 
     async def chat_json(self, system: str, messages: list[dict], schema: dict, temperature: float = 0.7,
                         num_predict: int = 1800, timeout: int = 240) -> str | None:
-        """Request a JSON object; callers validate it against their schema."""
+        """Request output constrained by the supplied JSON schema."""
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, *messages],
@@ -107,7 +107,14 @@ class LLM:
             "temperature": temperature,
             "top_p": 0.9,
             "max_tokens": num_predict,
-            "response_format": {"type": "json_object"},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "lorequest_response",
+                    "strict": True,
+                    "schema": schema,
+                },
+            },
         }
         return await self._post_chat(payload, timeout)
 
