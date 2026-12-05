@@ -194,7 +194,12 @@ def test_chat_json_http_layer():
             await runner.cleanup()
 
     assert run(go()) == '{"ok": true}'
-    assert seen[0]["response_format"]["type"] == "json_object" and seen[0]["messages"][0]["content"] == "sys"
+    response_format = seen[0]["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert response_format["json_schema"]["strict"] is True
+    assert response_format["json_schema"]["schema"]["required"] == ["ok"]
+    assert response_format["json_schema"]["schema"]["additionalProperties"] is False
+    assert seen[0]["messages"][0]["content"] == "sys"
     assert seen[0]["model"] == "fake-model"
 
 
