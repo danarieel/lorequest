@@ -577,7 +577,19 @@ class QuestApp:
         data = await state.get_data()
         lang = data.get("lang") or self.s.operator_language
         chat_id = message.chat.id
-        req = GenRequest(topic=data["topic"], scenes=int(data["count"]), hero=data["hero"], tone=data.get("tone"), language=lang)
+        required = ("topic", "count", "hero")
+        if any(key not in data for key in required):
+            log.warning("Cannot start pack generation: incomplete dialog state")
+            await message.answer(t(lang, "create_invalid_state"))
+            await state.clear()
+            return
+        req = GenRequest(
+            topic=data["topic"],
+            scenes=int(data["count"]),
+            hero=data["hero"],
+            tone=data.get("tone"),
+            language=lang,
+        )
         await state.set_state(Create.working)
         self._cancel.discard(chat_id)
         if self._gen_lock.locked():
