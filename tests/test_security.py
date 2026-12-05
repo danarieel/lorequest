@@ -101,6 +101,14 @@ class LLMConfigurationTests(unittest.TestCase):
 
 
 
+    def test_player_name_validation_is_request_scoped(self) -> None:
+        pack = Pack.load(ROOT / "packs" / "template")
+        llm = LLM(pack, "http://localhost/v1", "writer")
+        self.assertTrue(llm.valid("A sufficiently long response mentioning Alice.", "alice"))
+        self.assertTrue(llm.valid("A sufficiently long response mentioning Bob.", "bob"))
+        self.assertFalse(llm.valid("A sufficiently long response mentioning Alice.", "bob"))
+
+
 class PackValidationSecurityTests(unittest.TestCase):
     def setUp(self) -> None:
         source = ROOT / "packs" / "template" / "pack.yaml"
