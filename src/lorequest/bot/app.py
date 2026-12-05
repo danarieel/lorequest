@@ -69,8 +69,9 @@ class QuestApp:
         self._gen_lock = asyncio.Lock()
         self._cancel: set[int] = set()
         self.registry = registry or PackRegistry(settings.pack_dir.parent)
-        self.dp.message.outer_middleware(AccessMiddleware(self))
-        self.dp.callback_query.outer_middleware(AccessMiddleware(self))
+        access_middleware = AccessMiddleware(self)
+        self.dp.message.outer_middleware(access_middleware)
+        self.dp.callback_query.outer_middleware(access_middleware)
         self._register()
 
     def is_allowed(self, uid: int | None) -> bool:
