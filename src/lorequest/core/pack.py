@@ -201,7 +201,12 @@ class Pack:
         for index, egg in enumerate(eggs, 1):
             if not isinstance(egg, dict) or not isinstance(egg.get("reply"), str):
                 raise PackError(f"easter_eggs #{index}: 'reply' must be a string")
-            triggers, patterns = egg.get("triggers") or [], egg.get("patterns") or []
+            triggers = egg.get("triggers", [])
+            patterns = egg.get("patterns", [])
+            if triggers is None:
+                triggers = []
+            if patterns is None:
+                patterns = []
             if not isinstance(triggers, list) or not isinstance(patterns, list):
                 raise PackError(f"easter_eggs #{index}: triggers and patterns must be lists")
             if not triggers and not patterns:
