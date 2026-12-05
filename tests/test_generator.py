@@ -197,6 +197,34 @@ def test_chat_json_http_layer():
     assert seen[0]["response_format"]["type"] == "json_schema"\n    assert seen[0]["response_format"]["json_schema"]["schema"] == schema\n    assert seen[0]["response_format"]["json_schema"]["strict"] is True\n    assert seen[0]["messages"][0]["content"] == "sys"
     assert seen[0]["model"] == "fake-model"
 
+def test_chat_json_falls_back_when_schema_mode_is_unsupported():
+    seen = []
+
+    async def handler(request):
+        payload = await request.json()
+        seen.append(payload["response_format"]["type"])
+        if len(seen) == 1:
+            return web.json_response({"error": {"message": "json_schema response_format unsupported"}}, status=400)
+        return web.json_response({"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            llm = LLM(Pack.load(ROOT / "packs/template"), f"http://127.0.0.1:{port}/v1", "fake-model")
+            schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+            return await llm.chat_json("sys", [{"role": "user", "content": "hi"}], schema)
+        finally:
+            await runner.cleanup()
+
+    assert run(go()) == '{"ok": true}'
+    assert seen == ["json_schema", "json_object"]
+
 
 def test_input_normalisation_is_shared_by_bot_and_cli():
     assert g.normalize_topic("  A   haunted\nlighthouse ") == "A haunted lighthouse"
