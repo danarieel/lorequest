@@ -116,38 +116,147 @@ class Pack:
     @staticmethod
     def _check(data: dict[str, Any]):
         for section, keys in REQUIRED.items():
-            if section not in data or not isinstance(data[section], dict):
-                raise PackError(f"Missing section '{section}'")
-            for k in keys:
-                if k not in data[section]:
-                    raise PackError(f"Section '{section}' has no key '{k}'")
-        if not data["ui"]["next_phrases"]:
-            raise PackError("ui.next_phrases must not be empty")
-        locs = data.get("locations")
-        if not isinstance(locs, list) or not locs:
+            value = data.get(section)
+            if not isinstance(value, dict):
+                raise PackError(f"Missing or invalid section '{section}'")
+            for key in keys:
+                if key not in value:
+                    raise PackError(f"Section '{section}' has no key '{key}'")
+
+        for section in ("meta", "persona", "prompts", "final"):
+            for key, value in data[section].items():
+                if key != "image" and not isinstance(value, str | int | float | bool | list | dict | type(None)):
+                    raise PackError(f"Section '{section}.{key}' has an unsupported value")
+
+        ui = data["ui"]
+        for key, value in ui.items():
+            if key == "next_phrases":
+                if not isinstance(value, list) or not value or any(
+                    not isinstance(item, str) or not item.strip() for item in value
+                ):
+                    raise PackError("ui.next_phrases must be a non-empty list of strings")
+            elif not isinstance(value, str):
+                raise PackError(f"ui.{key} must be a string")
+
+        locations = data.get("locations")
+        if not isinstance(locations, list) or not locations:
             raise PackError("At least one location is required in 'locations'")
-        seen = set()
-        for i, loc in enumerate(locs, 1):
-            for k in LOCATION_KEYS:
-                if k not in loc:
-                    raise PackError(f"Location #{i} has no key '{k}'")
-            if loc["id"] in seen:
-                raise PackError(f"Duplicate location id: {loc['id']}")
-            seen.add(loc["id"])
-            if not 2 <= len(loc["options"]) <= 5:
-                raise PackError(f"Location {loc['id']}: it needs 2 to 5 ready-made options")
-        for i, f in enumerate(data.get("facts") or [], 1):
-            if "text" not in f or not f.get("triggers"):
-                raise PackError(f"facts #{i}: 'text' and a non-empty 'triggers' are required")
-        for i, e in enumerate(data.get("easter_eggs") or [], 1):
-            if "reply" not in e or not (e.get("triggers") or e.get("patterns")):
-                raise PackError(f"easter_eggs #{i}: 'reply' and 'triggers' or 'patterns' are required")
-        if data.get("secret_ending"):
-            for k in ("location", "patterns", "text"):
-                if k not in data["secret_ending"]:
-                    raise PackError(f"'secret_ending' has no key '{k}'")
-        if data["ui"].get("fact_footnote") is None and data.get("facts"):
-            raise PackError("'facts' are defined but ui.fact_footnote is missing")
+        seen: set[str] = set()
+        for index, location in enumerate(locations, 1):
+            if not isinstance(location, dict):
+                raise PackError(f"Location #{index} must be a mapping")
+            for key in LOCATION_KEYS:
+                if key not in location:
+                    raise PackError(f"Location #{index} has no key '{key}'")
+            location_id = location["id"]
+            if not isinstance(location_id, str) or not location_id.strip():
+                raise PackError(f"Location #{index}: id must be a non-empty string")
+            if location_id in seen:
+                raise PackError(f"Duplicate location id: {location_id}")
+            seen.add(location_id)
+            for key in LOCATION_KEYS:
+                value = location[key]
+                if key == "options":
+                    if not isinstance(value, list) or not 2 <= len(value) <= 5:
+                        raise PackError(
+                            f"Location {location_id}: it needs 2 to 5 ready-made options"
+                        )
+                    if any(not isinstance(option, str) or not option.strip() for option in value):
+                        raise PackError(f"Location {location_id}: options must be non-empty strings")
+                elif key != "id" and not isinstance(value, str):
+                    raise PackError(f"Location {location_id}: '{key}' must be a string")
+            for key in ("image", "image_prompt", "bridge_premise"):
+                value = location.get(key)
+                if value is not None and not isinstance(value, str):
+                    raise PackError(f"Location {location_id}: '{key}' must be a string")
+            image_name = location.get("image")
+            if image_name:
+                Pack._validate_image_name(image_name, location_id)
+
+        facts = data.get("facts") or []
+        if not isinstance(facts, list):
+            raise PackError("'facts' must be a list")
+        for index, fact in enumerate(facts, 1):
+            if not isinstance(fact, dict):
+                raise PackError(f"facts #{index} must be a mapping")
+            triggers = fact.get("triggers")
+            if (
+                not isinstance(fact.get("text"), str)
+                or not fact["text"].strip()
+                or not isinstance(triggers, list)
+                or not triggers
+                or any(not isinstance(item, str) or not item.strip() for item in triggers)
+            ):
+                raise PackError(f"facts #{index}: 'text' and non-empty string 'triggers' are required")
+
+        eggs = data.get("easter_eggs") or []
+        if not isinstance(eggs, list):
+            raise PackError("'easter_eggs' must be a list")
+        for index, egg in enumerate(eggs, 1):
+            if not isinstance(egg, dict) or not isinstance(egg.get("reply"), str):
+                raise PackError(f"easter_eggs #{index}: 'reply' must be a string")
+            triggers, patterns = egg.get("triggers") or [], egg.get("patterns") or []
+            if not isinstance(triggers, list) or not isinstance(patterns, list):
+                raise PackError(f"easter_eggs #{index}: triggers and patterns must be lists")
+            if not triggers and not patterns:
+                raise PackError(f"easter_eggs #{index}: 'triggers' or 'patterns' are required")
+            if any(not isinstance(item, str) or not item.strip() for item in triggers + patterns):
+                raise PackError(f"easter_eggs #{index}: triggers and patterns must be non-empty strings")
+            Pack._compile_patterns(patterns, f"easter_eggs #{index}")
+
+        secret = data.get("secret_ending")
+        if secret:
+            if not isinstance(secret, dict):
+                raise PackError("'secret_ending' must be a mapping")
+            for key in ("location", "patterns", "text"):
+                if key not in secret:
+                    raise PackError(f"'secret_ending' has no key '{key}'")
+            if not isinstance(secret["location"], str) or not isinstance(secret["text"], str):
+                raise PackError("'secret_ending.location' and 'secret_ending.text' must be strings")
+            Pack._compile_patterns(secret["patterns"], "secret_ending")
+            if secret.get("image") is not None:
+                Pack._validate_image_name(secret["image"], "secret_ending")
+
+        validation = data.get("validation") or {}
+        if not isinstance(validation, dict):
+            raise PackError("'validation' must be a mapping")
+        forbidden = validation.get("forbidden_patterns", [])
+        if not isinstance(forbidden, list):
+            raise PackError("validation.forbidden_patterns must be a list")
+        Pack._compile_patterns(forbidden, "validation.forbidden_patterns")
+        if any(not isinstance(pattern, str) for pattern in forbidden):
+            raise PackError("validation.forbidden_patterns must contain strings")
+
+        free_chat = data.get("free_chat") or {}
+        if not isinstance(free_chat, dict):
+            raise PackError("'free_chat' must be a mapping")
+        hints = data.get("hints") or []
+        if not isinstance(hints, list) or any(not isinstance(hint, str) for hint in hints):
+            raise PackError("'hints' must be a list of strings")
+        if data.get("facts") and not isinstance(ui.get("fact_footnote"), str):
+            raise PackError("'facts' are defined but ui.fact_footnote is missing or invalid")
+
+        final_image = data["final"].get("image")
+        if final_image is not None:
+            Pack._validate_image_name(final_image, "final")
+
+    @staticmethod
+    def _compile_patterns(patterns: Any, field: str) -> None:
+        if not isinstance(patterns, list) or any(not isinstance(pattern, str) for pattern in patterns):
+            raise PackError(f"{field} must be a list of strings")
+        try:
+            for pattern in patterns:
+                re.compile(pattern, re.I)
+        except re.error as exc:
+            raise PackError(f"{field} contains an invalid regular expression: {exc}") from exc
+
+    @staticmethod
+    def _validate_image_name(name: Any, field: str) -> None:
+        if not isinstance(name, str) or not name.strip():
+            raise PackError(f"{field}.image must be a non-empty file name")
+        candidate = Path(name)
+        if candidate.is_absolute() or len(candidate.parts) != 1 or name in (".", ".."):
+            raise PackError(f"{field}.image must be a file name inside the pack directory")
 
     def _check_semantics(self):
         if self.secret and self.secret["location"] not in self._by_id:
@@ -175,7 +284,16 @@ class Pack:
         return self.locations[i].id if i < len(self.locations) else "final"
 
     def image_path(self, name: str | None) -> Path | None:
-        return (self.root / name) if name else None
+        if not name:
+            return None
+        self._validate_image_name(name, "image")
+        root = self.root.resolve()
+        path = (root / name).resolve()
+        try:
+            path.relative_to(root)
+        except ValueError as exc:
+            raise PackError("Image path resolves outside the pack directory") from exc
+        return path
 
     def required_images(self) -> list[str]:
         names = [loc.image for loc in self.locations if loc.image] + ([self.final["image"]] if self.final.get("image") else [])
