@@ -50,7 +50,8 @@ class AccessMiddleware(BaseMiddleware):
                 log.info("Ignoring stale /start (%.0f s)", age)
                 return None
 
-        if text and text.strip().lower() == "/cancel":
+        command = text.strip().split(maxsplit=1)[0].split("@", 1)[0].lower() if text else ""
+        if command == "/cancel":
             token = self.app._active_user.set(uid)
             try:
                 return await handler(event, data)
