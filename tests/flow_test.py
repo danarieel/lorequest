@@ -152,6 +152,7 @@ async def run_pack(pack_dir, secret_phrase):
         await say("", callback="go:model:openrouter/free")
         check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
         check(app.runtime_for(OWNER).llm.model == "openrouter/free", "the chosen test model was applied to the user LLM")
+        check(app.store.model_of(OWNER) == "openrouter/free", "the user's model preference is persisted")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
