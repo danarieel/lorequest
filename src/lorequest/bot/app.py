@@ -512,6 +512,8 @@ class QuestApp:
     ) -> None:
         """Start the current user's quest from /start or a menu callback."""
         requester = user or message.from_user
+        if not self.is_allowed(requester.id):
+            return
         await self.start_quest_dialog(
             message,
             state,
@@ -526,6 +528,9 @@ class QuestApp:
         user: types.User | None = None,
     ) -> None:
         """Open the language picker for the actual Telegram user."""
+        requester = user or message.from_user
+        if not self.is_allowed(requester.id):
+            return
         await state.clear()
         await self.ask_language(message.chat.id, state)
 
