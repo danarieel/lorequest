@@ -26,7 +26,7 @@ The tests need neither Telegram nor a model API (both are mocked), so they run a
 - **New packs** (`packs/<name>/pack.yaml`): any language. Run `python bot.py --pack packs/<name>` once: the loader names every broken key.
   Keep shipped packs free of third-party art and of personal data (IDs, tokens, real names).
 - **Validators and guards** in `src/lorequest/core/llm.py` (per-pack options belong in `validation:` in the pack).
-- **Other LLM backends**: keep the `LLM.ask(messages, fallback, validate)` interface.
+- **Other LLM backends**: keep the `LLM.ask(messages, fallback, validate=True, required_substring=None)` interface.
 - **Docs and translations** of the README and `docs/pack-format.md`.
 
 ## Principles
