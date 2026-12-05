@@ -134,6 +134,27 @@ class PackValidationSecurityTests(unittest.TestCase):
         with self.assertRaises(PackError):
             Pack(data, self.root)
 
+
+    def test_falsey_invalid_optional_sections_are_rejected(self) -> None:
+        for section, value in (
+            ("facts", 0),
+            ("easter_eggs", 0),
+            ("validation", 0),
+            ("free_chat", 0),
+            ("hints", 0),
+            ("secret_ending", {}),
+        ):
+            data = copy.deepcopy(self.data)
+            data[section] = value
+            with self.subTest(section=section), self.assertRaises(PackError):
+                Pack(data, self.root)
+
+    def test_falsey_non_list_easter_egg_triggers_are_rejected(self) -> None:
+        data = copy.deepcopy(self.data)
+        data["easter_eggs"] = [{"reply": "synthetic", "triggers": 0, "patterns": ["^hello$"]}]
+        with self.assertRaises(PackError):
+            Pack(data, self.root)
+
     def test_image_traversal_is_rejected(self) -> None:
         data = copy.deepcopy(self.data)
         data["locations"][0]["image"] = "../outside.png"
