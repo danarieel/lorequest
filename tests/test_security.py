@@ -22,6 +22,31 @@ import yaml
 
 
 class SettingsSecurityTests(unittest.TestCase):
+    def assert_invalid_config(self, config: dict, expected_message: str) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path = Path(temporary) / "config.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            previous = Path.cwd()
+            try:
+                os.chdir(temporary)
+                with patch.dict(os.environ, {"TELEGRAM_TOKEN": "123456:synthetic-token"}, clear=True):
+                    with self.assertRaises(SystemExit) as raised:
+                        load_settings([])
+            finally:
+                os.chdir(previous)
+
+        self.assertIn(expected_message, str(raised.exception))
+
+    def test_allowed_ids_must_be_an_array_before_conversion(self) -> None:
+        self.assert_invalid_config({"allowed_ids": 123}, "allowed_ids must be a JSON array")
+
+    def test_boolean_user_ids_are_rejected(self) -> None:
+        self.assert_invalid_config({"owner_id": True}, "owner_id must be an integer")
+        self.assert_invalid_config({"allowed_ids": [True]}, "allowed_ids must contain integers")
+
+    def test_optional_string_settings_reject_non_string_values(self) -> None:
+        self.assert_invalid_config({"api_key": 123}, "api_key must be a string")
+
     def test_fresh_install_defaults_to_owner_only(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             previous = Path.cwd()
