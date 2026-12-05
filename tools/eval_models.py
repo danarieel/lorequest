@@ -44,6 +44,7 @@ async def main():
                     help="base URL of an OpenAI-compatible API (default LM Studio address)")
     ap.add_argument("--api-key", default="",
                     help="API key if required (local backends often don't need one)")
+    ap.add_argument("--custom", nargs="*", default=CUSTOM_MOVES, help="custom player moves to include in the evaluation")
     ap.add_argument("models", nargs="+")
     a = ap.parse_args()
     pack = Pack.load(a.pack)
