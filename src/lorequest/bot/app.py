@@ -26,7 +26,7 @@ from ..core.llm import LLM
 from ..core.registry import PackRegistry
 from .access import AccessMiddleware
 from .messages import t
-from .session import RuntimeRegistry
+from .session import RuntimeRegistry, UserRuntime
 from ..core.pack import Location, Pack
 from ..core.store import Store
 
@@ -81,7 +81,7 @@ class QuestApp:
             return True
         return s.access == "list" and uid in s.allowed_ids
 
-    def runtime_for(self, uid: int | None = None):
+    def runtime_for(self, uid: int | None = None) -> UserRuntime:
         """Return the active user's isolated runtime."""
         user_id = self._active_user.get() if uid is None else uid
         return self._sessions.for_user(user_id)
