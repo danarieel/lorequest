@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import sys
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+# Imports from the source tree are intentionally resolved after adding src to sys.path.
 import unittest
 
-from lorequest.core.generator import (
+from lorequest.core.generator import (  # noqa: E402
     GenRequest,
     validate_frame,
     validate_review,
