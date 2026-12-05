@@ -62,12 +62,12 @@ async def main():
         lines.append(f"- **{m}**: fallbacks {fb}/{len(rows)}, avg {sum(r[2] for r in rows) / len(rows):.1f}s")
     lines.append("")
     for i, (loc, label, choice, _) in enumerate(cases):
-        lines.append(f"## {loc.id} · {label}: «{choice}»\n")
+        lines.append(f"## {loc.id} · {label}: «{redact_sensitive(choice)}»\n")
         for m, rows in results.items():
             ai, bridge, dt = rows[i]
-            lines.append(f"**{m}** ({dt:.1f}s)\n\n> {ai}\n")
+            lines.append(f"**{m}** ({dt:.1f}s)\n\n> {redact_sensitive(ai)}\n")
             if bridge:
-                lines.append(f"> 🌀 bridge: {bridge}\n")
+                lines.append(f"> 🌀 bridge: {redact_sensitive(bridge)}\n")
     out = ROOT / "eval_results.md"
     out.write_text("\n".join(lines), encoding="utf-8")
     print("Done:", out)
