@@ -244,7 +244,7 @@ class QuestApp:
             rows.append([
                 InlineKeyboardButton(
                     text=f"🔍 Модель: {self.llm.model if self.llm else self.s.model}",
-                    callback_data=f"go:model:{self.s.model}",
+                    callback_data=f"go:model:{self.llm.model if self.llm else self.s.model}",
                 )
             ])
         rows.append([
@@ -540,9 +540,7 @@ class QuestApp:
                     return
                 await self.ask_hero(cb.message.chat.id, state, own=cb.from_user.first_name or "")
             elif action.startswith("model:"):
-                # Model selection mutates the shared LLM until user-scoped runtimes are implemented.
-                if cb.from_user.id != self.s.owner_id or self.s.access != "owner":
-                    return
+                # Each user has a separate LLM instance.
                 model = action[len("model:"):]
                 if model:
                     if self.llm is not None:
