@@ -447,9 +447,9 @@ class QuestApp:
             if action == "start":
                 await self.start_cmd(cb.message, state)
             elif action == "create":
-                await self.create_cmd(cb.message, state)
+                await self.start_create_dialog(cb.message, state)
             elif action == "lang":
-                await self.lang_cmd(cb.message, state)
+                await lang_cmd(cb.message, state)
             elif action == "restart":
                 # free chat is an infinite mode: offer an instant restart without admin commands
                 # cb.message.from_user is the bot, but cb.from_user is the actual user who pressed the button
@@ -494,17 +494,9 @@ class QuestApp:
             await self.resume(message.chat.id, state, stage, pressed_next=message.text in self.ui["next_phrases"])
 
         # Persistent menu button handlers (work in any state)
-        @dp.message(F.text.in_(["📜 Создать историю / Create story", "Create your own story / Создать свою историю"]))
-        async def menu_create(message: types.Message, state: FSMContext):
-            await self.create_cmd(message, state)
-
-        @dp.message(F.text.in_(["▶️ Играть / Play", "Play"]))
-        async def menu_play(message: types.Message, state: FSMContext):
-            await self.play_cmd(message)
-
         @dp.message(F.text.in_(["🌐 Язык / Language", "Language / Язык"]))
         async def menu_lang(message: types.Message, state: FSMContext):
-            await self.lang_cmd(message, state)
+            await lang_cmd(message, state)
 
         @dp.message(F.text.in_(["✏️ Сменить имя / Change name"]))
         async def menu_change_name(message: types.Message, state: FSMContext):
@@ -513,6 +505,27 @@ class QuestApp:
         @dp.message(~F.text)
         async def non_text(message: types.Message):
             await message.answer(self.ui["non_text"])
+
+    async def start_create_dialog(self, message: types.Message, state: FSMContext) -> None:
+        """Start the /create flow from a command, callback, or persistent menu."""
+        if not self.can_create(message.from_user.id):
+            await message.answer(t(self.s.operator_language, "create_denied"))
+            return
+        await state.set_state(Create.lang)
+        await message.answer(
+            t(self.s.operator_language, "create_ask_lang"),
+            reply_markup=self.kb_lang(),
+        )
+
+    async def start_play_menu(self, message: types.Message) -> None:
+        """Show the available packs from a command or persistent menu."""
+        if not self.can_switch(message.from_user.id):
+            await message.answer(t(self.s.operator_language, "play_denied"))
+            return
+        await message.answer(
+            t(self.s.operator_language, "play_choose"),
+            reply_markup=self.kb_packs(),
+        )
 
     # ---------- /create and /play ----------
     def can_create(self, uid: int | None) -> bool:
