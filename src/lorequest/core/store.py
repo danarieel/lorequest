@@ -13,7 +13,7 @@ class StoreError(RuntimeError):
     """Raised when persisted state is unreadable or has an invalid shape."""
 
 
-_USER_SECTIONS = ("stages", "packs", "langs", "names")
+_USER_SECTIONS = ("stages", "packs", "langs", "names", "models")
 
 
 class Store:
@@ -117,6 +117,13 @@ class Store:
 
     def set_name(self, uid: int, name: str) -> None:
         self._set_user_value("names", uid, name)
+
+    def model_of(self, uid: int) -> str | None:
+        """Return the user's preferred LLM model."""
+        return self._get_user_value("models", uid)
+
+    def set_model(self, uid: int, model: str) -> None:
+        self._set_user_value("models", uid, model)
 
     def forget_user(self, uid: int) -> None:
         """Remove every persisted user-scoped value without affecting other users."""
