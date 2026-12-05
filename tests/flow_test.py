@@ -232,7 +232,7 @@ async def run_create():
             await a.dp.feed_update(a.bot, u)
 
         await say("", callback="go:start")
-        check(sent("Choose the story language"), "the start menu callback uses the clicking user")
+        check(sent("Choose the language"), "the start menu callback uses the clicking user")
         await say("", callback="go:create")
         check(sent("Choose the story language"), "the create menu callback uses the clicking user")
         await say("/cancel")
@@ -307,7 +307,7 @@ async def run_create():
         await say("Alex")
         await app._gen_lock.acquire()
         queued_generation = asyncio.create_task(say("Generate"))
-        fsm = await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
         for _ in range(20):
             if await fsm.get_state() == Create.working.state:
                 break
