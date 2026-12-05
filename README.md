@@ -22,9 +22,9 @@
 | Проверенные факты | Триггер-слово в выборе игрока → код подставляет факт из списка пака; модель факты не вспоминает |
 | Свободный ход не ломает историю | «Мостик» объясняет переход к следующей авторской сцене |
 | Генератор квестов `/create` | Диалог в Telegram → локальная модель отдаёт JSON по схеме → код собирает и проверяет `pack.yaml` |
-| Безопасные значения по умолчанию | Бот отвечает только владельцу (`access`), `/create` доступна только владельцу (`create`) |
+| Безопасные значения по умолчанию | `access=owner` и `create=owner`; `/play` также доступна только владельцу |
 
-Дополнительно: выбор пака и модели отдельно для каждого пользователя с восстановлением после перезапуска, кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON.
+Дополнительно: изолированное состояние runtime и предпочтения модели с восстановлением после перезапуска, кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON.
 
 ### Структура проекта
 
@@ -83,7 +83,8 @@ copy config.example.json config.json
 TELEGRAM_TOKEN=токен_от_BotFather
 OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_API_KEY=sk-...          # пусто, если локальный бэкенд (LM Studio) не требует ключа
+OPENAI_API_KEY=sk-...          # пусто, если локальный бэкенд не требует ключа
+OPENAI_REVIEW_MODEL=            # необязательно; отдельная модель для reviewer-клиента
 ```
 
 `config.json`: `owner_id` — ваш Telegram ID (узнать: [@userinfobot](https://t.me/userinfobot)). Остальные ключи опциональны:
@@ -94,6 +95,8 @@ OPENAI_API_KEY=sk-...          # пусто, если локальный бэк�
 | `create` | Кто может вызывать `/create`: `owner` (по умолчанию), `allowed`, `off` |
 | `operator_language` | Язык сообщений оператору: `en` или `ru` |
 
+При `access=anyone` бот принимает сообщения от всех пользователей. Если `OPENAI_BASE_URL` указывает не на `localhost`, `127.0.0.1`, `::1` или домен `.local`, при старте появится предупреждение о возможных расходах на API. Дефолты `access` и `create` — `owner`; `/play` всегда доступна только владельцу.
+
 Запуск из корня репозитория:
 
 ```powershell
@@ -102,9 +105,9 @@ python bot.py --pack packs/my_world    # свой пак
 python bot.py --reset                  # стереть сохранённый прогресс
 ```
 
-Откройте бота в Telegram и нажмите `/start`. Бот спросит имя героя (можно нажать кнопку с вашим Telegram-именем) и дальше будет обращаться к нему в истории. Приоритет настроек: переменные окружения > `.env` > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
+Откройте бота в Telegram и нажмите `/start`. Имя героя берётся из имени Telegram; его можно подтвердить или заменить при первом запуске. Во время игры имя меняется кнопкой «✏️ Сменить имя / Change name» без перезапуска текущей сцены. Приоритет настроек: переменные окружения > `.env` > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
 
-**О слабом моделе.** Модель пишет только комментарии рассказчика, но на слабом (маленьком локальном) моделе эти тексты могут получаться несвязными, повторяющимися или не по тону. Перед игрой проверьте модель: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, а для своих квестов — более сильную модель или более строгие промпты (см. `docs/pack-format.md`). Если модель не отвечает, бот подставляет авторские заготовки, и игра продолжается без разрушений сюжета.
+**О слабой модели.** Модель пишет только комментарии рассказчика, но на небольшой локальной модели эти тексты могут получаться несвязными, повторяющимися или не по тону. Перед игрой проверьте модель: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, а для своих квестов — более сильную модель или более строгие промпты (см. `docs/pack-format.md`). Если модель не отвечает, бот подставляет авторские заготовки, и игра продолжается без разрушений сюжета.
 
 ### Как создать свой квест
 
@@ -145,7 +148,7 @@ locations:
 
 Полный справочник: [docs/pack-format.md](docs/pack-format.md).
 
-**Через `/create`.** Отправьте боту `/create` и ответьте на четыре вопроса: тема, жанр, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в созданный пак, используйте `/play` и выберите его в списке.
+**Через `/create`.** Отправьте боту `/create` и пройдите диалог: выберите язык истории, опишите тему, выберите жанр (или любой), укажите число сцен (2-6), введите имя героя и подтвердите генерацию. Модель создаёт каркас и сцены в виде JSON-объектов по схеме; каждый ответ проверяется, а отклонённый возвращается модели с ошибкой (до 3 попыток). Код собирает пак, проверяет его классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Для выбора пака используйте `/play`; команда доступна только владельцу.
 
 ### Тесты
 
@@ -184,9 +187,9 @@ MIT. Лицензию используемой модели проверяйте
 | Verified facts | A trigger word in the player's choice makes the code attach a fact from the pack's list; the model never recalls facts |
 | Free-text moves do not break the story | A "bridge" explains the way to the next authored scene |
 | Quest generator `/create` | A Telegram dialog → the local model returns schema-constrained JSON → code assembles and validates `pack.yaml` |
-| Safe defaults | The bot answers only its owner (`access`); `/create` is owner-only (`create`) |
+| Safe defaults | `access=owner` and `create=owner`; `/play` is also owner-only |
 
-Also: per-user pack and model selection with restart recovery, a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
+Also: isolated runtime state and model preferences with restart recovery, a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
 
 ### Project structure
 
@@ -246,6 +249,7 @@ TELEGRAM_TOKEN=token_from_BotFather
 OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_API_KEY=sk-...      # exact key, or leave empty if your local backend doesn't require one
+OPENAI_REVIEW_MODEL=        # optional reviewer client model; the pack generator does not use it yet
 ```
 
 `config.json`: `owner_id` is your Telegram ID ([@userinfobot](https://t.me/userinfobot) shows it). The other keys are optional:
@@ -256,6 +260,8 @@ OPENAI_API_KEY=sk-...      # exact key, or leave empty if your local backend doe
 | `create` | Who may use `/create`: `owner` (default), `allowed`, `off` |
 | `operator_language` | Language of operator messages: `en` or `ru` |
 
+With `access=anyone`, anyone can send requests to the bot. If `OPENAI_BASE_URL` is not a local endpoint (`localhost`, `127.0.0.1`, `::1`, or a `.local` host), startup logs a warning because requests may incur API costs. The defaults for `access` and `create` are `owner`; `/play` is always restricted to the owner.
+
 Start it from the repository root:
 
 ```powershell
@@ -264,7 +270,7 @@ python bot.py --pack packs/my_world    # your own pack
 python bot.py --reset                  # wipe saved progress
 ```
 
-Open the bot in Telegram and press `/start`. The bot asks for the hero's name (tap your Telegram name or type another one) and then addresses the player by it. Settings precedence: environment variables > `.env` > `config.json` > defaults. Logs: `data/bot.log`.
+Open the bot in Telegram and press `/start`. The hero name is taken from the Telegram profile and can be confirmed or replaced during the first run. During a quest, use the "✏️ Сменить имя / Change name" menu button to rename the hero without restarting the current scene. Settings precedence: environment variables > `.env` > `config.json` > defaults. Logs: `data/bot.log`.
 
 **On a weak model.** The model writes only the narrator's comments, but on a small local model those texts can come out incoherent, repetitive or off-tone. Test the model before playing: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, and for your own quests use a stronger model or stricter prompts (see `docs/pack-format.md`). If the model does not answer, the bot substitutes authored fallbacks, and the story continues without breaking.
 
@@ -309,7 +315,7 @@ The loader validates the pack on start and names the broken key. Main sections:
 
 Full reference: [docs/pack-format.md](docs/pack-format.md).
 
-**With `/create`.** Send `/create` to the bot and answer four questions: topic, genre, number of scenes (2-6), and the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play a generated pack, use `/play` and select it from the list.
+**With `/create`.** Send `/create` and complete the dialog: choose the story language, describe the topic, select a genre (or any genre), choose the scene count (2-6), enter the hero's name, and confirm generation. The model creates a story frame and scenes as schema-constrained JSON objects; each response is validated and rejected output is sent back with the validation error (up to 3 attempts). The code assembles and validates the pack with `Pack`, then saves it to `packs/generated/<name>/pack.yaml`. Use `/play` to select a pack; this command is restricted to the owner.
 
 ### Tests
 
@@ -332,6 +338,7 @@ python tools\eval_models.py --pack packs/lighthouse modelA modelB   # compare mo
 ### Roadmap
 
 - Image generation from `image_prompt` with automatic `image` wiring.
+- A dedicated policy for per-user pack selection; current `/play` access remains owner-only.
 - An optional fully generative mode: the model drives scenes within a schema, guided by an act skeleton.
 - A rolling summary for long chats, more validators, a pack linter.
 - Other LLM backends, a webhook mode, a database instead of JSON.
