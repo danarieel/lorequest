@@ -36,16 +36,18 @@ lorequest/
 │   ├── config.py             .env + config.json + флаги CLI -> Settings
 │   ├── core/                 ядро без Telegram
 │   │   ├── pack.py           загрузка и ПРОВЕРКА pack.yaml
-│   │   ├── llm.py            клиент LLM API (OpenAI-совместимый), ретраи, проверка ответов, запросы по JSON-схеме
+│   │   ├── llm.py            клиент LLM API (OpenAI-совместимый), ретраи и проверка ответов
 │   │   ├── generator.py      /create: генерация и валидация новых паков
 │   │   ├── generator_prompts.py схемы, языковые ресурсы и сборка промптов
+│   │   ├── redaction.py      маскирование секретов и персональных данных в логах
+│   │   ├── registry.py       безопасное обнаружение и загрузка паков
 │   │   └── store.py          сохранённый прогресс (JSON)
 │   └── bot/                  слой Telegram
 │       ├── access.py         контроль доступа и блокировки обновлений пользователя
 │       ├── create.py         обработчики /play и /create
 │       ├── session.py        изолированные пользовательские runtime-сессии
 │       ├── states.py         состояния FSM aiogram
-│       ├── app.py            игровые обработчики, polling и клавиатуры
+│       ├── app.py            игровые обработчики, координация генерации, polling и клавиатуры
 │       └── messages.py       сообщения оператору и диалога /create (en/ru)
 ├── packs/
 │   ├── lighthouse/           демо-пак «Последний свет»
@@ -196,16 +198,18 @@ lorequest/
 │   ├── config.py             .env + config.json + CLI flags -> Settings
 │   ├── core/                 the engine, no Telegram code
 │   │   ├── pack.py           loads and VALIDATES pack.yaml
-│   │   ├── llm.py            LLM API client (OpenAI-compatible), retries, reply checks, JSON-schema requests
+│   │   ├── llm.py            LLM API client (OpenAI-compatible), retries and reply checks
 │   │   ├── generator.py      generation orchestration, validation and pack assembly
 │   │   ├── generator_prompts.py  language assets, JSON schemas and prompt builders
+│   │   ├── redaction.py      secret and personal-data masking for logs
+│   │   ├── registry.py       safe pack discovery and loading
 │   │   └── store.py          saved progress (JSON)
 │   └── bot/                  the Telegram layer
 │       ├── access.py         private-chat access control and per-user update locks
 │       ├── create.py         /play and /create handlers
 │       ├── session.py        per-user runtime lifecycle and mutable state
 │       ├── states.py         aiogram FSM state definitions
-│       ├── app.py            player handlers, polling and keyboards
+│       ├── app.py            player handlers, generation coordination, polling and keyboards
 │       └── messages.py       operator and /create dialog messages (en/ru)
 ├── packs/
 │   ├── lighthouse/           demo pack «Последний свет» (The Last Light)
