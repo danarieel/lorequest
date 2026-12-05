@@ -24,7 +24,7 @@
 | Генератор квестов `/create` | Диалог в Telegram → локальная модель отдаёт JSON по схеме → код собирает и проверяет `pack.yaml` |
 | Безопасные значения по умолчанию | Бот отвечает только владельцу (`access`), `/create` доступна только владельцу (`create`) |
 
-Дополнительно: кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON (переживает перезапуск), необязательная доставка квеста получателю в заданное время (`--deliver`).
+Дополнительно: выбор пака и модели отдельно для каждого пользователя с восстановлением после перезапуска, кнопка-старт и кнопка «дальше» с меняющимися подписями, пасхалки, подсказки `/hint`, секретная концовка, вердикт со ссылками на реальные поступки игрока, прогресс в JSON, необязательная доставка квеста получателю в заданное время (`--deliver`).
 
 ### Структура проекта
 
@@ -140,7 +140,7 @@ locations:
 
 Полный справочник: [docs/pack-format.md](docs/pack-format.md).
 
-**Через `/create`.** Отправьте боту `/create` и ответьте на три вопроса: тема, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в пак, перезапустите бота с `--pack` (команда будет в ответе бота).
+**Через `/create`.** Отправьте боту `/create` и ответьте на три вопроса: тема, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в созданный пак, используйте `/play` и выберите его в списке.
 
 ### Тесты
 
@@ -153,7 +153,6 @@ python tools\eval_models.py --pack packs/lighthouse модель1 модель2 
 
 ### Планы
 
-- `/play`: переключение паков внутри бота (пак на пользователя), чтобы сгенерированный квест запускался сразу.
 - Генерация картинок по `image_prompt` и автоподстановка в `image`.
 - Необязательный полностью генеративный режим: модель ведёт сцены по скелету актов в рамках схемы.
 - Краткое резюме для длинных чатов, больше валидаторов, линтер паков.
@@ -182,7 +181,7 @@ MIT. Лицензию используемой модели проверяйте
 | Quest generator `/create` | A Telegram dialog → the local model returns schema-constrained JSON → code assembles and validates `pack.yaml` |
 | Safe defaults | The bot answers only its owner (`access`); `/create` is owner-only (`create`) |
 
-Also: a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
+Also: per-user pack and model selection with restart recovery, a start button and a "continue" button with shuffled labels, easter eggs, `/hint`s, a secret ending, a verdict that quotes the player's real choices, progress stored as JSON (survives restarts).
 
 ### Project structure
 
@@ -298,7 +297,7 @@ The loader validates the pack on start and names the broken key. Main sections:
 
 Full reference: [docs/pack-format.md](docs/pack-format.md).
 
-**With `/create`.** Send `/create` to the bot and answer three questions: topic, number of scenes (2-6), the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play the pack, restart the bot with `--pack` (the bot prints the command).
+**With `/create`.** Send `/create` to the bot and answer three questions: topic, number of scenes (2-6), the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play a generated pack, use `/play` and select it from the list.
 
 ### Tests
 
@@ -311,7 +310,6 @@ python tools\eval_models.py --pack packs/lighthouse modelA modelB   # compare mo
 
 ### Roadmap
 
-- `/play`: switch packs inside the bot (a pack per user), so a generated quest can be played right away.
 - Image generation from `image_prompt` with automatic `image` wiring.
 - An optional fully generative mode: the model drives scenes within a schema, guided by an act skeleton.
 - A rolling summary for long chats, more validators, a pack linter.
