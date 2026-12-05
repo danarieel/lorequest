@@ -153,6 +153,9 @@ async def run_pack(pack_dir, secret_phrase):
         check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
         check(app.runtime_for(OWNER).llm.model == "openrouter/free", "the chosen test model was applied to the user LLM")
         check(app.store.model_of(OWNER) == "openrouter/free", "the user's model preference is persisted")
+        restarted_app, _ = make_app(pack_dir, tmp)
+        check(restarted_app.runtime_for(OWNER).llm.model == "openrouter/free",
+              "the user's model preference is restored after restart")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
