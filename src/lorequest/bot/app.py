@@ -63,7 +63,7 @@ class AccessMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
         uid = event.from_user.id if event.from_user else None
         if not self.app.is_allowed(uid):
-            log.info("Ignoring message from %s (not allowed)", uid)
+            log.info("Ignoring message from an unauthorized user")
             return None
         text, date = getattr(event, "text", None), getattr(event, "date", None)
         if text and text.startswith("/start") and date:
@@ -733,7 +733,7 @@ class QuestApp:
             except GenerationError as e:
                 await message.answer(t(lang, "create_failed", error=html.escape(str(e))))
             except Exception:
-                log.exception("Pack generation crashed")
+                log.error("Pack generation failed (error_type=%s)", type(Exception).__name__)
                 await message.answer(t(lang, "create_failed", error="internal error, see data/bot.log"))
             else:
                 made = Pack.load(folder)
@@ -761,7 +761,7 @@ class QuestApp:
         try:
             await self.bot.send_message(self.s.owner_id, text)
         except Exception:
-            log.exception("Could not notify the owner")
+            log.warning("Could not notify the owner (delivery failed)")
 
     async def run(self):
         try:
@@ -780,7 +780,7 @@ class QuestApp:
         except Exception:
             log.warning("Could not reach Telegram to verify the token (network/VPN?); will keep retrying")
             return
-        log.info("Telegram bot: @%s (id %s), token from %s", me.username, me.id, s.token_source)
+        log.info("Telegram bot authentication succeeded (token source: %s)", s.token_source)
 
     async def _run(self):
         s, lang = self.s, self.s.operator_language
