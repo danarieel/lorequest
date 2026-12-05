@@ -131,6 +131,19 @@ class Pack:
             for k in keys:
                 if k not in data[section]:
                     raise PackError(f"Section '{section}' has no key '{k}'")
+        for section, key in (("meta", "id"), ("meta", "title"), ("persona", "system_prompt"),
+                             ("persona", "speaker_label"), ("final", "text")):
+            value = data[section][key]
+            if not isinstance(value, str) or not value.strip():
+                raise PackError(f"{section}.{key} must be a non-empty string")
+        for key in REQUIRED["prompts"]:
+            if not isinstance(data["prompts"][key], str) or not data["prompts"][key].strip():
+                raise PackError(f"prompts.{key} must be a non-empty string")
+        for key in REQUIRED["ui"]:
+            if key != "next_phrases" and (
+                not isinstance(data["ui"][key], str) or not data["ui"][key].strip()
+            ):
+                raise PackError(f"ui.{key} must be a non-empty string")
         if not isinstance(data["ui"]["next_phrases"], list) or not data["ui"]["next_phrases"]:
             raise PackError("ui.next_phrases must be a non-empty list")
         if not all(isinstance(item, str) and item.strip() for item in data["ui"]["next_phrases"]):
@@ -150,10 +163,18 @@ class Pack:
             if loc["id"] in seen:
                 raise PackError(f"Duplicate location id: {loc['id']}")
             seen.add(loc["id"])
+            for key in LOCATION_KEYS:
+                if key not in ("id", "options") and (
+                    not isinstance(loc[key], str) or not loc[key].strip()
+                ):
+                    raise PackError(f"Location {loc['id']}: '{key}' must be a non-empty string")
             if not isinstance(loc["options"], list) or not 2 <= len(loc["options"]) <= 5:
                 raise PackError(f"Location {loc['id']}: it needs 2 to 5 ready-made options")
             if not all(isinstance(option, str) and option.strip() for option in loc["options"]):
                 raise PackError(f"Location {loc['id']}: every option must be a non-empty string")
+            for key in ("image", "bridge_premise", "image_prompt"):
+                if loc.get(key) is not None and not isinstance(loc[key], str):
+                    raise PackError(f"Location {loc['id']}: '{key}' must be a string")
         facts = data.get("facts") or []
         if not isinstance(facts, list):
             raise PackError("'facts' must be a list")
