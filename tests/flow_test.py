@@ -218,8 +218,8 @@ async def run_create():
         title = Pack.load(folders[0]).meta["title"]
         check(app.pack.meta["title"] == title and sent(app.pack.ui["intro"][:6]), "pressing a quest switches the active pack and starts it")
         await say("", callback="pk:../../etc"); check(app.pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
-        await say("/play", uid=888, application=make_app("packs/template", tmp, access="anyone", create="owner")[0])
-        check(sent("Only the owner"), "other users cannot switch the quest when create=owner")
+        await say("/play", uid=888, application=make_app("packs/template", tmp, access="anyone", create="allowed")[0])
+        check(sent("Only the owner"), "other users cannot switch the process-wide quest even when create=allowed")
 
         await say("/create"); await say("Another topic"); await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
