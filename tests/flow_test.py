@@ -155,6 +155,9 @@ async def run_pack(pack_dir, secret_phrase):
         await say("▶️ Играть / Play")
         check(sent("2-30") and await state.get_state() == Q.name.state,
               "menu text is treated as invalid name input, not a menu action")
+        await say("")
+        check(sent("2-30") and await state.get_state() == Q.name.state,
+              "an empty hero name is rejected and leaves the input state active")
         await say("O'Брайен")
         after_name_change = await state.get_data()
         check(
