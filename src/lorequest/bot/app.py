@@ -22,17 +22,19 @@ from ..config import Settings
 from ..core.generator import (GenerationCancelled, GenerationError, GenRequest, generate_pack,
                               normalize_hero)
 from ..core.llm import LLM
+from ..core.pack import Location, Pack
 from ..core.registry import PackRegistry
+from ..core.store import Store
 from .access import AccessMiddleware
 from .create import register_create_handlers
 from .messages import t
 from .session import RuntimeRegistry, UserRuntime
 from .states import Create, Q
-from ..core.pack import Location, Pack
-from ..core.store import Store
 
 log = logging.getLogger("lorequest")
 FREE = "free"
+
+
 class QuestApp:
     def __init__(self, pack: Pack | None, settings: Settings, store: Store, llm: LLM | None, bot: Bot | None = None,
                  registry: PackRegistry | None = None):
@@ -76,7 +78,7 @@ class QuestApp:
         pack = self.pack
         return pack.ui if pack else None
 
-    def switch_pack(self, pack: Pack):
+    def switch_pack(self, pack: Pack) -> UserRuntime:
         """Switch only the active user's quest runtime."""
         return self._sessions.switch_pack(self._active_user.get(), pack)
 
