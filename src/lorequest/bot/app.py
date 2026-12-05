@@ -541,8 +541,8 @@ class QuestApp:
         return uid == self.s.owner_id if policy == "owner" else self.is_allowed(uid)
 
     def can_switch(self, uid: int | None) -> bool:
-        """Switching the quest affects everyone, so: the owner, or everyone with access if create == "allowed"."""
-        return uid is not None and (uid == self.s.owner_id or (self.s.create == "allowed" and self.is_allowed(uid)))
+        """Only the owner may switch the global pack until runtimes are isolated per user."""
+        return uid is not None and uid == self.s.owner_id
 
     def kb_packs(self) -> InlineKeyboardMarkup:
         current = self.registry.id_of(self.pack.root) if self.pack else None
