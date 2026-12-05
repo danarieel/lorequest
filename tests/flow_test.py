@@ -14,6 +14,7 @@ from aiogram.exceptions import TelegramForbiddenError  # noqa: E402
 
 import gen_fakes  # noqa: E402
 from lorequest.bot.app import Q, QuestApp  # noqa: E402
+from lorequest.bot.states import Create  # noqa: E402
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.config import Settings  # noqa: E402
 from lorequest.core.llm import LLM  # noqa: E402
@@ -143,6 +144,25 @@ async def run_pack(pack_dir, secret_phrase):
         check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
         await say("/hint")
         check(sent(pack.hints[0]), "/hint during the story")
+        state = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        before_name_change = await state.get_data()
+        await say("✏️ Сменить имя / Change name")
+        check(await state.get_state() == Q.name.state, "change-name menu button works during the story")
+        await say("A<b>")
+        check(sent("2-30") and await state.get_state() == Q.name.state,
+              "an invalid hero name is rejected without leaving name input")
+        await say("O'Брайен")
+        after_name_change = await state.get_data()
+        check(
+            await state.get_state() == Q.playing.state
+            and after_name_change.get("stage") == before_name_change.get("stage")
+            and after_name_change.get("choices") == before_name_change.get("choices")
+            and after_name_change.get("hint_level") == before_name_change.get("hint_level")
+            and after_name_change.get("next_action") == before_name_change.get("next_action")
+            and after_name_change.get("started") == before_name_change.get("started"),
+            "changing a name preserves the active quest state and choices",
+        )
+        check(sent(first.title), "changing a name returns the player to the current location")
         await say("1")
         check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
         await say("2")
@@ -163,13 +183,10 @@ async def run_pack(pack_dir, secret_phrase):
         await say("hello")
         check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
         OUT.clear()
-        await say("", callback="go:model:openrouter/free")
-        check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
-        check(app.runtime_for(OWNER).llm.model == "openrouter/free", "the chosen test model was applied to the user LLM")
-        check(app.store.model_of(OWNER) == "openrouter/free", "the user's model preference is persisted")
-        restarted_app, _ = make_app(pack_dir, tmp)
-        check(restarted_app.runtime_for(OWNER).llm.model == "openrouter/free",
-              "the user's model preference is restored after restart")
+        await say("", callback="go:model")
+        check(any("fake" in t for _, _, t, _ in OUT), "the owner model button reports the current model")
+        check(app.runtime_for(OWNER).llm.model == "fake" and app.store.model_of(OWNER) is None,
+              "the model callback does not change or persist a model")
 
         print(f"== {pack_dir}: access policy")
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
@@ -244,6 +261,10 @@ async def run_create():
         await say("", callback="go:create")
         check(sent("Choose the story language"), "the create menu callback uses the clicking user")
         await say("/cancel")
+
+        restricted, _ = make_app("packs/template", tmp, access="anyone", create="owner")
+        await say("", uid=888, application=restricted, callback="go:create")
+        check(sent("not available"), "go:create checks cb.from_user and denies a non-owner")
 
         await say("/create")
         check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
