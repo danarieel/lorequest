@@ -202,6 +202,18 @@ async def run_pack(pack_dir, secret_phrase):
         check(app.runtime_for(OWNER).llm.model == "fake" and app.store.model_of(OWNER) is None,
               "the model callback does not change or persist a model")
 
+        token = app._active_user.set(888)
+        try:
+            non_owner_model_buttons = [
+                button.callback_data
+                for row in app.kb_free().inline_keyboard
+                for button in row
+            ]
+        finally:
+            app._active_user.reset(token)
+        check("go:model" not in non_owner_model_buttons,
+              "the model button is hidden from non-owners")
+
         await say(pack.ui["start_button"])
         check(sent(pack.ui["intro"][:12]) and await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Q.playing.state,
               "the start menu button begins a quest from free chat")
