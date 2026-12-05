@@ -199,8 +199,10 @@ lorequest/
 │   │   └── store.py          saved progress (JSON)
 │   └── bot/                  the Telegram layer
 │       ├── access.py         private-chat access control and per-user update locks
-│       ├── session.py        per-user mutable quest runtime
-│       ├── app.py            aiogram handlers, FSM and keyboards
+│       ├── create.py         /play and /create handlers
+│       ├── session.py        per-user runtime lifecycle and mutable state
+│       ├── states.py         aiogram FSM state definitions
+│       ├── app.py            player handlers, polling and keyboards
 │       └── messages.py       operator and /create dialog messages (en/ru)
 ├── packs/
 │   ├── lighthouse/           demo pack «Последний свет» (The Last Light)
