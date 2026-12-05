@@ -17,8 +17,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements.txt
-      - name: Smoke test (the launcher starts)
-        run: python bot.py --help
+      - name: CLI help smoke tests
+        run: |
+          python bot.py --help
+          python tools/eval_models.py --help
       - name: Pack validation
         run: python tests/test_pack.py
       - name: Pack generator
