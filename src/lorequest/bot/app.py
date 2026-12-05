@@ -219,10 +219,10 @@ class QuestApp:
         prompt = self.pack.prompts["verdict"].format(steps=steps, hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             return await self.llm.ask(
-            [{"role": "user", "content": prompt}],
-            fallback="",
-            required=required_for_request(self.pack, hero),
-        )
+                [{"role": "user", "content": prompt}],
+                fallback="",
+                required=required_for_request(self.pack, hero),
+            )
 
     async def advance(self, chat_id: int, state: FSMContext, action: str):
         """Go to the next location (action is its id) or to the final (action == 'final')."""
@@ -395,8 +395,9 @@ class QuestApp:
             await state.update_data(hero=hero, rename_stage=None)
             self.store.set_name(message.from_user.id, hero)
             if rename_stage:
+                await state.set_state(Q.playing)
                 await message.answer(t(lang, "name_changed", name=hero), reply_markup=self.kb_main_menu())
-                await self.resume(message.chat.id, state, rename_stage)
+                await self.send_location(message.chat.id, self.pack.loc(rename_stage))
                 return
             await self.begin(message.chat.id, state)
 
@@ -430,14 +431,9 @@ class QuestApp:
             await self.bot.answer_callback_query(cb.id)
             action = cb.data[3:]
             if action == "start":
-                await self.start_quest_dialog(
-                    cb.message,
-                    state,
-                    user_id=cb.from_user.id,
-                    first_name=cb.from_user.first_name or "",
-                )
+                await self.start_cmd(cb.message, state, user=cb.from_user)
             elif action == "create":
-                await self.start_create_dialog(cb.message, state, user_id=cb.from_user.id)
+                await self.create_cmd(cb.message, state, user=cb.from_user)
             elif action == "lang":
                 await self.lang_cmd(cb.message, state, user=cb.from_user)
             elif action == "restart":
@@ -549,7 +545,6 @@ class QuestApp:
     ) -> None:
         """Start or resume the active user's quest from a message or callback."""
         await state.clear()
-        runtime = self.runtime_for(user_id)
         if not self.store.lang(user_id):
             await self.ask_language(message.chat.id, state)
             return
@@ -588,7 +583,7 @@ class QuestApp:
         return uid == self.s.owner_id if policy == "owner" else self.is_allowed(uid)
 
     def can_switch(self, uid: int | None) -> bool:
-        """Any authorized user may switch their own isolated pack runtime."""
+        """Only the configured owner may switch the active quest."""
         return uid == self.s.owner_id
 
     def kb_packs(self) -> InlineKeyboardMarkup:
