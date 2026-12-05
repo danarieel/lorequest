@@ -161,7 +161,7 @@ def validate_frame(data: dict, req: GenRequest) -> str | None:
     if not isinstance(outline, list) or len(outline) != req.scenes or not all(isinstance(s, str) and len(s) > 10 for s in outline):
         return f"`outline` must be a list of exactly {req.scenes} sentences (each at least 10 characters)"
     fewshot = data.get("fewshot")
-    if not isinstance(fewshot, list) or len(fewshot) < 2:
+    if not isinstance(fewshot, list) or not 2 <= len(fewshot) <= 3:
         return "`fewshot` must contain 2-3 examples"
     stem = name_stem(req.hero, req.language)
     for k, ex in enumerate(fewshot, 1):
@@ -190,18 +190,34 @@ def validate_scene(data: dict, req: GenRequest, i: int) -> str | None:
         return "each option must be a different string of 3-140 characters"
     if name_stem(req.hero, req.language) not in data["fallback"].lower():
         return f"`fallback` must address the hero by name \"{req.hero}\""
-    if i < req.scenes and not 15 <= len(clean(data.get("bridge_premise", ""))) <= 300:
+    bridge = data.get("bridge_premise")
+    if not isinstance(bridge, str):
+        return "`bridge_premise` must be a string"
+    if i < req.scenes and not 15 <= len(clean(bridge)) <= 300:
         return "`bridge_premise` must be 15-300 characters (it describes how the next scene begins)"
+    if i == req.scenes and clean(bridge):
+        return "`bridge_premise` must be empty in the final scene"
     return None
 
 
 def validate_review(data: dict, n: int) -> str | None:
     if not isinstance(data, dict) or not isinstance(data.get("ok"), bool) or not isinstance(data.get("issues"), list):
         return "the answer must be an object with a boolean `ok` and a list `issues`"
-    for k, it in enumerate(data["issues"], 1):
-        if not isinstance(it, dict) or not isinstance(it.get("scene"), int) or not 1 <= it["scene"] <= n \
-                or not isinstance(it.get("problem"), str) or len(it["problem"]) < 5:
-            return f"`issues` item {k} needs `scene` (1..{n}) and a `problem` text"
+    if len(data["issues"]) > 3:
+        return "`issues` must contain at most 3 items"
+    if data["ok"] and data["issues"]:
+        return "`ok` cannot be true when issues are present"
+    for k, issue in enumerate(data["issues"], 1):
+        scene = issue.get("scene") if isinstance(issue, dict) else None
+        problem = issue.get("problem") if isinstance(issue, dict) else None
+        if (
+            not isinstance(scene, int)
+            or isinstance(scene, bool)
+            or not 1 <= scene <= n
+            or not isinstance(problem, str)
+            or not 5 <= len(problem) <= 300
+        ):
+            return f"`issues` item {k} needs `scene` (1..{n}) and a 5-300 character `problem`"
     return None
 
 
