@@ -48,6 +48,7 @@ jobs:
         run: python tests/flow_test.py
       - name: CLI smoke tests
         run: |
+          python tests/test_config.py
           python bot.py --help
           python tools/eval_models.py --help
 
