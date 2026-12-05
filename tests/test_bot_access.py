@@ -133,6 +133,31 @@ class AccessMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(first, second)
         self.assertTrue(second_started.is_set())
 
+
+    async def test_cancel_command_bypasses_active_user_lock(self) -> None:
+        app = FakeApp()
+        middleware = AccessMiddleware(app)
+        first_started = asyncio.Event()
+        cancel_started = asyncio.Event()
+        release_first = asyncio.Event()
+
+        async def first_handler(event, data):
+            first_started.set()
+            await release_first.wait()
+
+        async def cancel_handler(event, data):
+            cancel_started.set()
+
+        first = asyncio.create_task(middleware(first_handler, make_event(uid=123), {}))
+        await first_started.wait()
+        cancel = asyncio.create_task(
+            middleware(cancel_handler, make_event(uid=123, text="/cancel"), {})
+        )
+        await asyncio.wait_for(cancel_started.wait(), timeout=1)
+        await cancel
+        release_first.set()
+        await first
+
     async def test_different_users_can_process_updates_concurrently(self) -> None:
         app = FakeApp()
         middleware = AccessMiddleware(app)
