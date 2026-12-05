@@ -63,7 +63,7 @@ def make_app(pack_dir, tmp, access="owner", allowed=frozenset(), registry=None, 
                  operator_language="en", pack_dir=ROOT / pack_dir, data_dir=Path(tmp), create=create)
     llm = LLM(pack, s.base_url, s.model, s.api_key)
 
-    async def fake_ask(messages, fallback, validate=True):
+    async def fake_ask(messages, fallback, validate=True, required_substring=None):
         return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
 
     async def fake_chat_text(system, messages, think=True, temperature=0.7, num_predict=6000, timeout=900):
