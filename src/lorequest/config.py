@@ -78,10 +78,10 @@ def load_settings(argv=None) -> Settings:
         cfg.update(loaded)
 
     def pick(key: str) -> tuple[str | None, str]:
-        if dotenv.get(key):
-            return dotenv[key], ".env"
         if os.environ.get(key):
             return os.environ[key], "environment variable"
+        if dotenv.get(key):
+            return dotenv[key], ".env"
         return None, ""
 
     token, token_source = pick("TELEGRAM_TOKEN")
