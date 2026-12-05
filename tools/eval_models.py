@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lorequest.core.llm import LLM  # noqa: E402
 from lorequest.core.pack import Pack  # noqa: E402
+from lorequest.core.redaction import redact_sensitive  # noqa: E402
 
 FALLBACK = "<<FALLBACK>>"
 CUSTOM_MOVES = ["do nothing", "blow everything up", "ask politely what is going on", "run away"]
@@ -44,13 +45,15 @@ async def main():
                     help="base URL of an OpenAI-compatible API (default LM Studio address)")
     ap.add_argument("--api-key", default="",
                     help="API key if required (local backends often don't need one)")
+    ap.add_argument("--custom-move", action="append", dest="custom_moves", help="additional synthetic player move; repeatable")
     ap.add_argument("models", nargs="+")
     a = ap.parse_args()
     pack = Pack.load(a.pack)
     cases = []
+    custom_moves = a.custom_moves if a.custom_moves is not None else CUSTOM_MOVES
     for loc in pack.locations:
         cases += [(loc, f"option {i}", o, False) for i, o in enumerate(loc.options, 1)]
-        cases += [(loc, "custom", m, True) for m in a.custom]
+        cases += [(loc, "custom", move, True) for move in custom_moves]
     results = {m: await run_model(pack, m, a.url, a.api_key, cases) for m in a.models}
 
     lines = ["# Model comparison\n"]
