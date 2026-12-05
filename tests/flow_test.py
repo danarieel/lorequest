@@ -82,8 +82,16 @@ async def run_pack(pack_dir, secret_phrase):
         app, pack = make_app(pack_dir, tmp)
         owner_runtime = app.runtime_for(OWNER)
         owner_runtime.used_facts.append("owner-only-fact")
-        app.next_phrase(OWNER)
-        app.next_phrase(222)
+        token = app._active_user.set(OWNER)
+        try:
+            app.next_phrase(OWNER)
+        finally:
+            app._active_user.reset(token)
+        token = app._active_user.set(222)
+        try:
+            app.next_phrase(222)
+        finally:
+            app._active_user.reset(token)
         other_runtime = app.runtime_for(222)
         check(owner_runtime.phrase_bag is not other_runtime.phrase_bag,
               "continuation phrase bags are isolated per user")
