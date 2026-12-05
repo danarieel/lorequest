@@ -131,13 +131,27 @@ class QuestApp:
             return self._default_runtime
         if user_id not in self._runtimes:
             base = self._default_runtime
-            cloned_llm = copy.copy(base.llm) if base.llm is not None else None
-            if cloned_llm is not None:
-                if base.llm.reviewer is base.llm:
-                    cloned_llm.reviewer = cloned_llm
-                else:
-                    cloned_llm.reviewer = copy.copy(base.llm.reviewer)
-            self._runtimes[user_id] = UserRuntime(base.pack, cloned_llm)
+            pack = base.pack
+            selected_pack_id = self.store.pack_of(user_id)
+            selected_pack = self.registry.load(selected_pack_id) if selected_pack_id else None
+            if selected_pack is not None:
+                pack = selected_pack
+                model = base.llm.model if base.llm is not None else self.s.model
+                cloned_llm = LLM(
+                    pack,
+                    self.s.base_url,
+                    model,
+                    self.s.api_key,
+                    self.s.review_model,
+                )
+            else:
+                cloned_llm = copy.copy(base.llm) if base.llm is not None else None
+                if cloned_llm is not None:
+                    if base.llm.reviewer is base.llm:
+                        cloned_llm.reviewer = cloned_llm
+                    else:
+                        cloned_llm.reviewer = copy.copy(base.llm.reviewer)
+            self._runtimes[user_id] = UserRuntime(pack, cloned_llm)
         return self._runtimes[user_id]
 
     @property
@@ -646,6 +660,7 @@ class QuestApp:
                 await self.bot.send_message(chat_id, T("play_missing"))
                 return
             self.switch_pack(pack)
+            self.store.set_pack(cb.from_user.id, cb.data[3:])
             await state.clear()
             if cb.data[3:].startswith("generated/"):  # a pack made by /create already knows its hero
                 await self.begin(chat_id, state)
