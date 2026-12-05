@@ -232,7 +232,7 @@ async def run_create():
             await a.dp.feed_update(a.bot, u)
 
         await say("", callback="go:start")
-        check(sent("Choose the language"), "the start menu callback uses the clicking user")
+        check(sent(app.pack.ui["intro"][:12]), "the start menu callback uses the clicking user")
         await say("", callback="go:create")
         check(sent("Choose the story language"), "the create menu callback uses the clicking user")
         await say("/cancel")
