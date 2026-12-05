@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from lorequest.config import load_settings
 from lorequest.core.llm import LLM
 from lorequest.core.pack import Pack, PackError
+from lorequest.core.redaction import redact_sensitive
 from lorequest.core.store import Store, StoreError
 import yaml
 
@@ -129,6 +130,26 @@ class PackValidationSecurityTests(unittest.TestCase):
         data["locations"][0]["image"] = "../outside.png"
         with self.assertRaises(PackError):
             Pack(data, self.root)
+
+
+class RedactionTests(unittest.TestCase):
+    def test_credentials_and_common_pii_are_masked(self) -> None:
+        source = (
+            "Authorization: Bearer syntheticBearerToken123456 "
+            "TELEGRAM_TOKEN=123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi "
+            "OPENAI_API_KEY=sk-proj-syntheticKey0123456789 "
+            "contact=user@example.test phone=+1 (202) 555-0199"
+        )
+        redacted = redact_sensitive(source)
+
+        self.assertNotIn("syntheticBearerToken123456", redacted)
+        self.assertNotIn("123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi", redacted)
+        self.assertNotIn("sk-proj-syntheticKey0123456789", redacted)
+        self.assertNotIn("user@example.test", redacted)
+        self.assertNotIn("202) 555-0199", redacted)
+        self.assertIn("[REDACTED]", redacted)
+        self.assertIn("[EMAIL_REDACTED]", redacted)
+        self.assertIn("[PHONE_REDACTED]", redacted)
 
 if __name__ == "__main__":
     unittest.main()
