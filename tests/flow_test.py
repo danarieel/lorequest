@@ -303,6 +303,18 @@ async def run_create():
         await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
+        expired_app, _ = make_app(
+            "packs/template",
+            tmp,
+            access="anyone",
+            create="allowed",
+        )
+        expired_state = expired_app.dp.fsm.resolve_context(expired_app.bot, OWNER, OWNER)
+        await expired_state.set_data({"lang": "en"})
+        await expired_state.set_state(Create.confirm)
+        await say("Generate", application=expired_app)
+        check(sent("dialog expired"), "an expired generation dialog is rejected safely")
+
         queued_app, _ = make_app(
             "packs/template",
             tmp,
@@ -314,10 +326,6 @@ async def run_create():
         queued_runtime.llm.chat_json = fake.chat_json
         queued_runtime.llm.chat_text = fake.chat_text
         queued_state = queued_app.dp.fsm.resolve_context(queued_app.bot, OWNER, OWNER)
-        await queued_state.set_data({"lang": "en"})
-        await queued_state.set_state(Create.confirm)
-        await say("Generate", application=queued_app)
-        check(sent("dialog expired"), "an expired generation dialog is rejected safely")
         await queued_state.set_data({
             "lang": "en",
             "topic": "A queued lighthouse mystery",
@@ -326,6 +334,8 @@ async def run_create():
             "hero": "Alex",
         })
         await queued_state.set_state(Create.confirm)
+        check((await queued_state.get_data()).get("topic") == "A queued lighthouse mystery",
+              "the queued test starts with a complete FSM payload")
         await queued_app._gen_lock.acquire()
         queued_generation = asyncio.create_task(say("Generate", application=queued_app))
         for _ in range(20):
