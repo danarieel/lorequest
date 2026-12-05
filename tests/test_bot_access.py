@@ -1,20 +1,18 @@
 """Tests for Telegram update access middleware."""
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
+from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-# Imports from the source tree are intentionally resolved after adding src to sys.path.
-import asyncio
-from contextvars import ContextVar
-from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
-
 from lorequest.bot.access import AccessMiddleware  # noqa: E402
-
+from lorequest.bot.access import AccessMiddleware  # noqa: E402
 
 class FakeApp:
     def __init__(self, allowed: bool = True) -> None:
