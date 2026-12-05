@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 
@@ -11,6 +12,32 @@ from .pack import Pack
 from .redaction import redact_sensitive
 
 log = logging.getLogger("lorequest.llm")
+
+def _strict_schema(schema: dict) -> dict:
+    """Return a strict JSON schema without mutating the caller's schema."""
+    normalized = copy.deepcopy(schema)
+
+    def visit(node: object) -> None:
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict):
+                for child in properties.values():
+                    visit(child)
+                node["required"] = list(properties)
+                node["additionalProperties"] = False
+            items = node.get("items")
+            if items is not None:
+                visit(items)
+            for key in ("anyOf", "oneOf", "allOf"):
+                variants = node.get(key)
+                if isinstance(variants, list):
+                    for variant in variants:
+                        visit(variant)
+
+    visit(normalized)
+    return normalized
+
+
 
 _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 _CJK_RE = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
@@ -73,6 +100,17 @@ class LLM:
                         return ""
                     # Provider error bodies may echo prompts, user data, or credentials.
                     # Keep logs useful without persisting untrusted response content.
+                    if resp.status in (400, 404, 422) and (
+                        payload.get("response_format", {}).get("type") == "json_schema"
+                    ):
+                        log.warning(
+                            "Provider rejected JSON-schema mode (status=%s); retrying JSON-object mode",
+                            resp.status,
+                        )
+                        fallback_payload = dict(payload)
+                        fallback_payload["response_format"] = {"type": "json_object"}
+                        resp.release()
+                        return await self._post_chat(fallback_payload, timeout)
                     log.error("LLM HTTP request failed (status=%s)", resp.status)
         except Exception as exc:
             log.error("LLM unavailable (error_type=%s)", type(exc).__name__)
@@ -118,7 +156,7 @@ class LLM:
                 "json_schema": {
                     "name": "lorequest_response",
                     "strict": True,
-                    "schema": schema,
+                    "schema": _strict_schema(schema),
                 },
             },
         }
