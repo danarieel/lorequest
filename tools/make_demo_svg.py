@@ -45,7 +45,7 @@ def build(pack: Pack) -> str:
         lines = [("b", strip_tags(loc.title))]
         if short:
             first = re.split(r"(?<=[.!?]) ", loc.body)[0]
-            lines += [("", l) for l in wrap(first)] + [("d", "…")]
+            lines += [("", wrapped_line) for wrapped_line in wrap(first)] + [("d", "…")]
         else:
             lines += [("", l) for l in wrap(loc.body)] + [("", "")]
             lines += [("", l) for l in wrap(loc.question)]
@@ -61,7 +61,7 @@ def build(pack: Pack) -> str:
         ("user", [("", "3")], None),
         ("bot", [("", l) for l in wrap(f"🗣 {speaker}: {STAR} The Keeper has watched driftwood burn on that shore "
                                       "before, traveler. Nothing came of it but smoke.")]
-         + [("", "")] + [("d", l) for l in wrap(footnote)] + [("", "")]
+         + [("", "")] + [("d", wrapped_line) for l in wrap(footnote)] + [("", "")]
          + [("", ui["confirm_prompt"])], ui["next_phrases"][0]),
         ("user", [("", ui["next_phrases"][0])], None),
         ("bot", chapter(p2, short=True), None),
@@ -70,7 +70,7 @@ def build(pack: Pack) -> str:
         ("user", [("", "burn the logbook")], None),
         ("bot", [("", l) for l in wrap(f"🗣 {speaker}: {STAR} The Keeper approves of the fire and doubts the reason, "
                                       "traveler. Paper is a poor witness.")]
-         + [("", "")] + [("i", l) for l in wrap(f"🌀 {STAR} The pages curl, the night tears at the seam, and the tower swallows "
+         + [("", "")] + [("i", wrapped_line) for l in wrap(f"🌀 {STAR} The pages curl, the night tears at the seam, and the tower swallows "
                                                 "the flame whole.")]
          + [("", "")] + [("", ui["confirm_prompt"])], ui["next_phrases"][2]),
     ]
