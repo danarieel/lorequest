@@ -310,14 +310,18 @@ async def run_create():
             create="allowed",
         )
         queued_app.s.generated_dir = root / "queued-generated"
-        queued_app.llm.chat_json = fake.chat_json
-        queued_app.llm.chat_text = fake.chat_text
-        await say("/create", application=queued_app)
-        await say("", callback="lang:en", application=queued_app)
-        await say("A queued lighthouse mystery", application=queued_app)
-        await say("Horror", application=queued_app)
-        await say("3", application=queued_app)
-        await say("Alex", application=queued_app)
+        queued_runtime = queued_app.runtime_for(OWNER)
+        queued_runtime.llm.chat_json = fake.chat_json
+        queued_runtime.llm.chat_text = fake.chat_text
+        queued_state = queued_app.dp.fsm.resolve_context(queued_app.bot, OWNER, OWNER)
+        await queued_state.set_data({
+            "lang": "en",
+            "topic": "A queued lighthouse mystery",
+            "tone": "horror",
+            "count": 3,
+            "hero": "Alex",
+        })
+        await queued_state.set_state(Create.confirm)
         await queued_app._gen_lock.acquire()
         queued_generation = asyncio.create_task(say("Generate", application=queued_app))
         for _ in range(20):
