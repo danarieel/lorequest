@@ -265,6 +265,25 @@ async def run_create():
         await say("/create"); await say("Another topic"); await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
+        await say("/create")
+        await say("", callback="lang:en")
+        await say("A queued lighthouse mystery")
+        await say("Horror")
+        await say("3")
+        await say("Alex")
+        await app._gen_lock.acquire()
+        queued_generation = asyncio.create_task(say("Generate"))
+        fsm = await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        for _ in range(20):
+            if await fsm.get_state() == Create.working.state:
+                break
+            await asyncio.sleep(0)
+        check(await fsm.get_state() == Create.working.state, "queued generation enters the working state")
+        await say("/cancel")
+        app._gen_lock.release()
+        await queued_generation
+        check(sent("Cancelled"), "a queued generation can be cancelled before it starts")
+
         for policy, access, uid, expect in (("owner", "anyone", 888, False), ("allowed", "anyone", 888, True),
                                             ("off", "owner", OWNER, False), ("owner", "owner", OWNER, True)):
             app2, _ = make_app("packs/template", tmp, access=access, create="allowed")
