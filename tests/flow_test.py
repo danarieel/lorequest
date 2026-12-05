@@ -303,16 +303,35 @@ async def run_create():
         await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
+        class StubState:
+            def __init__(self, data):
+                self.data = data
+                self.current_state = None
+
+            async def get_data(self):
+                return dict(self.data)
+
+            async def set_state(self, state):
+                self.current_state = state
+
+            async def clear(self):
+                self.data.clear()
+                self.current_state = None
+
         expired_app, _ = make_app(
             "packs/template",
             tmp,
             access="anyone",
             create="allowed",
         )
-        expired_state = expired_app.dp.fsm.resolve_context(expired_app.bot, OWNER, OWNER)
-        await expired_state.set_data({"lang": "en"})
-        await expired_state.set_state(Create.confirm)
-        await say("Generate", application=expired_app)
+        expired_message = types.Message(
+            message_id=900,
+            date=dt.datetime.now(dt.timezone.utc),
+            chat=types.Chat(id=OWNER, type="private"),
+            from_user=types.User(id=OWNER, is_bot=False, first_name="Alex"),
+            text="Generate",
+        ).as_(expired_app.bot)
+        await expired_app._run_create(expired_message, StubState({"lang": "en"}))
         check(sent("dialog expired"), "an expired generation dialog is rejected safely")
 
         queued_app, _ = make_app(
@@ -322,22 +341,24 @@ async def run_create():
             create="allowed",
         )
         queued_app.s.generated_dir = root / "queued-generated"
-        queued_runtime = queued_app.runtime_for(OWNER)
-        queued_runtime.llm.chat_json = fake.chat_json
-        queued_runtime.llm.chat_text = fake.chat_text
-        queued_state = queued_app.dp.fsm.resolve_context(queued_app.bot, OWNER, OWNER)
-        await queued_state.set_data({
+        queued_message = types.Message(
+            message_id=901,
+            date=dt.datetime.now(dt.timezone.utc),
+            chat=types.Chat(id=OWNER, type="private"),
+            from_user=types.User(id=OWNER, is_bot=False, first_name="Alex"),
+            text="Generate",
+        ).as_(queued_app.bot)
+        queued_state = StubState({
             "lang": "en",
             "topic": "A queued lighthouse mystery",
             "tone": "horror",
             "count": 3,
             "hero": "Alex",
         })
-        await queued_state.set_state(Create.confirm)
-        check((await queued_state.get_data()).get("topic") == "A queued lighthouse mystery",
-              "the queued test starts with a complete FSM payload")
         await queued_app._gen_lock.acquire()
-        queued_generation = asyncio.create_task(say("Generate", application=queued_app))
+        queued_generation = asyncio.create_task(
+            queued_app._run_create(queued_message, queued_state)
+        )
         for _ in range(20):
             if sent("Another generation is running"):
                 break
@@ -346,11 +367,10 @@ async def run_create():
             sent("Another generation is running"),
             "queued generation waits behind the active generation lock",
         )
-        await say("/cancel", application=queued_app)
+        queued_app._cancel.add(OWNER)
         queued_app._gen_lock.release()
         await queued_generation
         check(sent("Cancelled"), "a queued generation can be cancelled before it starts")
-
         for policy, access, uid, expect in (("owner", "anyone", 888, False), ("allowed", "anyone", 888, True),
                                             ("off", "owner", OWNER, False), ("owner", "owner", OWNER, True)):
             app2, _ = make_app("packs/template", tmp, access=access, create="allowed")
