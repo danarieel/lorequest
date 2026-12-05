@@ -210,6 +210,8 @@ class Pack:
                 raise PackError("'secret_ending.patterns' must be a non-empty list of strings")
             if not isinstance(secret["text"], str):
                 raise PackError("'secret_ending.text' must be a string")
+            if secret.get("image") is not None and not isinstance(secret["image"], str):
+                raise PackError("'secret_ending.image' must be a string")
         validation = data.get("validation") or {}
         if not isinstance(validation, dict):
             raise PackError("'validation' must be a mapping")
@@ -220,6 +222,21 @@ class Pack:
             not isinstance(validation["max_chars"], int) or validation["max_chars"] < 1
         ):
             raise PackError("'validation.max_chars' must be a positive integer")
+        if "required_substring" in validation and not isinstance(validation["required_substring"], str):
+            raise PackError("'validation.required_substring' must be a string")
+        if "reject_cjk" in validation and not isinstance(validation["reject_cjk"], bool):
+            raise PackError("'validation.reject_cjk' must be a boolean")
+        free_chat = data.get("free_chat") or {}
+        if not isinstance(free_chat, dict):
+            raise PackError("'free_chat' must be a mapping")
+        if "prompt" in free_chat and not isinstance(free_chat["prompt"], str):
+            raise PackError("'free_chat.prompt' must be a string")
+        for section, key in (("final", "image"),):
+            if data[section].get(key) is not None and not isinstance(data[section][key], str):
+                raise PackError(f"{section}.{key} must be a string")
+        verdict = data["final"].get("verdict")
+        if verdict is not None and not isinstance(verdict, dict):
+            raise PackError("'final.verdict' must be a mapping")
         hints = data.get("hints") or []
         if not isinstance(hints, list) or not all(isinstance(hint, str) for hint in hints):
             raise PackError("'hints' must be a list of strings")
