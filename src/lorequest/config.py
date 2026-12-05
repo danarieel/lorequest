@@ -6,6 +6,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 @dataclass
@@ -25,6 +26,12 @@ class Settings:
     create: str = "owner"
     generated_dir: Path = Path("packs/generated")
     review_model: str = ""
+
+
+def is_local_base_url(base_url: str) -> bool:
+    """Return whether an OpenAI-compatible endpoint uses an explicitly local host."""
+    host = (urlsplit(base_url).hostname or "").lower().rstrip(".")
+    return host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local")
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:

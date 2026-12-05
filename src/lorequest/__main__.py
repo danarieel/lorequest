@@ -7,7 +7,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 
 from .bot.app import QuestApp
-from .config import load_settings
+from .config import is_local_base_url, load_settings
 from .core.llm import LLM
 from .core.pack import Pack, PackError
 from .core.store import Store, StoreError
@@ -22,25 +22,23 @@ def main(argv=None):
         handlers=[logging.StreamHandler(),
                   RotatingFileHandler(settings.data_dir / "bot.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")],
     )
-    pack = None
-    if settings.pack_dir:
-        try:
-            pack = Pack.load(settings.pack_dir)
-        except PackError as e:
-            raise SystemExit(f"Pack error: {e}")
+    try:
+        pack = Pack.load(settings.pack_dir)
+    except PackError as e:
+        raise SystemExit(f"Pack error: {e}")
+    if settings.access == "anyone" and not is_local_base_url(settings.base_url):
+        logging.getLogger("lorequest").warning(
+            "Access is set to anyone while the LLM endpoint is non-local; this may incur API costs."
+        )
     store = Store(settings.data_dir / "quest_state.json")
     if not settings.reset:
         try:
             store.load()
         except StoreError as exc:
             raise SystemExit(f"Saved state error: {exc}") from exc
-    # LLM will be created when a pack is selected (or use a dummy for menu)
-    llm = LLM(pack, settings.base_url, settings.model, settings.api_key) if pack else None
+    llm = LLM(pack, settings.base_url, settings.model, settings.api_key, settings.review_model)
     app = QuestApp(pack, settings, store, llm)
-    if pack:
-        logging.info("Pack: %s | model: %s | mode: SERVE", pack.meta["title"], settings.model)
-    else:
-        logging.info("No pack loaded (menu only) | model: %s | mode: SERVE", settings.model)
+    logging.info("Pack: %s | model: %s | mode: SERVE", pack.meta["title"], settings.model)
     asyncio.run(app.run())
 
 

@@ -49,8 +49,12 @@ class LLM:
         self.base = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
-        # The reviewer must not recursively create another reviewer.
-        self.reviewer = self if not reviewer_model else LLM(pack, base_url, reviewer_model, api_key)
+        # The reviewer is separate only when its model differs from the main model.
+        self.reviewer = (
+            LLM(pack, base_url, reviewer_model, api_key)
+            if reviewer_model and reviewer_model != model
+            else self
+        )
         v = pack.validation
         self.required = (v.get("required_substring") or "").lower()
         self.forbidden = [re.compile(p, re.I) for p in v.get("forbidden_patterns", [])]
@@ -173,11 +177,11 @@ class LLM:
             text = cut[: end + 1] if end > 100 else cut
         return text
 
-    def valid(self, text: str, required_substring: str | None = None) -> bool:
-        required = self.required if required_substring is None else required_substring.lower()
+    def valid(self, text: str, required: str | None = None) -> bool:
+        required_text = self.required if required is None else required.lower()
         return (
             len(text) >= 20
-            and (not required or required in text.lower())
+            and (not required_text or required_text in text.lower())
             and not (self.reject_cjk and _CJK_RE.search(text))
             and not any(p.search(text) for p in self.forbidden)
         )
@@ -187,7 +191,7 @@ class LLM:
         messages: list[dict],
         fallback: str,
         validate: bool = True,
-        required_substring: str | None = None,
+        required: str | None = None,
     ) -> str:
         """Up to three attempts with decreasing temperature; if validation never passes, return the fallback."""
         if not validate:
@@ -198,7 +202,7 @@ class LLM:
             if raw is None:
                 break  # server unavailable: retries are pointless
             text = self.clean(raw)
-            if self.valid(text, required_substring):
+            if self.valid(text, required):
                 return text
             log.warning("LLM reply failed validation; retrying: %s", redact_sensitive(text[:120]))
         return fallback
