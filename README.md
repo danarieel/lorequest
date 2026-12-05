@@ -156,7 +156,7 @@ locations:
 python tests\test_pack.py        # валидация паков
 python tests\test_generator.py   # генератор: валидаторы, цикл исправлений, сохранение, HTTP-слой
 python tests\flow_test.py        # весь квест и диалог /create; Telegram и модель подменены
-python tools\eval_models.py --pack packs/lighthouse модель1 модель2   # сравнение моделей, eval_results.md
+python tools\eval_models.py --pack packs/lighthouse модель1 модель2   # Ollama default: localhost:11434; LM Studio: --url http://localhost:1234/v1
 ```
 
 ### Планы
@@ -332,7 +332,7 @@ python tests\flow_test.py                # the whole quest and /create dialog; e
 pip install -r requirements-dev.txt
 ruff check src tools tests
 pip-audit -r requirements.txt
-python tools\eval_models.py --pack packs/lighthouse modelA modelB   # compare models, writes eval_results.md
+python tools\eval_models.py --pack packs/lighthouse modelA modelB   # Ollama default: localhost:11434; LM Studio: --url http://localhost:1234/v1
 ```
 
 ### Roadmap
