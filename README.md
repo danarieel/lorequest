@@ -1,13 +1,15 @@
 # lorequest
 
-Telegram text-quest engine with a local LLM · движок текстовых квестов для Telegram с локальной LLM
+[EN](#english) | [RU](#русский)
+
+## English
+
+Telegram text-quest engine with a local LLM.
 
 [English](#english) | [Русский](#русский)
 
 <p align="center"><img src="docs/demo.svg" alt="Sample session / Пример сессии" width="640"></p>
 <p align="center"><sub>Illustrative session / Иллюстрация: authored text comes from <code>packs/lighthouse</code>; lines marked ✦ are model output and vary. Rebuild: <code>python tools/make_demo_svg.py</code></sub></p>
-
-## English
 
 ### What it is
 
@@ -183,6 +185,8 @@ python tools\eval_models.py --pack packs/lighthouse modelA modelB   # Ollama def
 
 MIT. Check the license of the model you run. Keep the bot token only in `.env`; if it ever reaches a public place, revoke it in @BotFather immediately.
 
+---
+
 ## Русский
 
 ### Что это
@@ -346,5 +350,3 @@ python tools\eval_models.py --pack packs/lighthouse модель1 модель2 
 ### Лицензия
 
 MIT. Лицензию используемой модели проверяйте отдельно. Токен бота хранить только в `.env`; если он попал в публичное место — сразу перевыпустить в @BotFather.
-
----
