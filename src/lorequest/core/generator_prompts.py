@@ -317,8 +317,3 @@ def build_issues_messages(review: str, n: int) -> tuple[str, str]:
             "Skip tiny style nitpicks. At most 3 issues.")
     return system, user
 
-
-# ---------------------------------------------------------------------------------------------------------
-# Cleaning and validation. Every validator returns None if the object is fine, or an error message that is
-# sent back to the model during the repair loop (so write messages the model can act on).
-# ---------------------------------------------------------------------------------------------------------
