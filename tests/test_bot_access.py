@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import sys
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+# Imports from the source tree are intentionally resolved after adding src to sys.path.
 import asyncio
-import unittest
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from lorequest.bot.access import AccessMiddleware
+from lorequest.bot.access import AccessMiddleware  # noqa: E402
 
 
 class FakeApp:
