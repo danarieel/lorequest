@@ -360,7 +360,7 @@ class QuestApp:
         nxt = pack.next_id(loc.id)
         await state.update_data(next_action=nxt)
         prompt_key = "confirm_prompt_final" if nxt == "final" else "confirm_prompt"
-        await message.answer(self.ui[prompt_key], reply_markup=self.kb_next())
+        await message.answer(self.ui[prompt_key], reply_markup=self.kb_next(chat_id))
 
     async def give_hint(self, message: types.Message, state: FSMContext):
         level = (await state.get_data()).get("hint_level", 0)
