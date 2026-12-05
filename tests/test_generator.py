@@ -156,6 +156,35 @@ def test_gives_up_after_three_attempts_and_cancel_works():
             pass
 
 
+
+def test_cancellation_after_last_model_response_does_not_save_pack():
+    import tempfile
+
+    req = g.GenRequest("A haunted lighthouse", 2, "Alex", careful=False)
+    cancelled = False
+
+    async def progress(stage, i, n):
+        nonlocal cancelled
+        if stage == "save":
+            cancelled = True
+
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            run(
+                g.generate_pack(
+                    gen_fakes.FakeLLM(req),
+                    req,
+                    Path(tmp),
+                    progress,
+                    cancelled=lambda: cancelled,
+                )
+            )
+            raise AssertionError("must cancel before saving")
+        except g.GenerationCancelled:
+            pass
+        assert not list(Path(tmp).iterdir())
+
+
 def test_markup_from_the_model_is_neutralised():
     import tempfile
     req = g.GenRequest("A haunted lighthouse", 2, "Alex")
