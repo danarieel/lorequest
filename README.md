@@ -38,9 +38,14 @@ lorequest/
 │   │   ├── pack.py           загрузка и ПРОВЕРКА pack.yaml
 │   │   ├── llm.py            клиент LLM API (OpenAI-совместимый), ретраи, проверка ответов, запросы по JSON-схеме
 │   │   ├── generator.py      /create: генерация и валидация новых паков
+│   │   ├── generator_prompts.py схемы, языковые ресурсы и сборка промптов
 │   │   └── store.py          сохранённый прогресс (JSON)
 │   └── bot/                  слой Telegram
-│       ├── app.py            хендлеры aiogram, FSM, клавиатуры, планировщик
+│       ├── access.py         контроль доступа и блокировки обновлений пользователя
+│       ├── create.py         обработчики /play и /create
+│       ├── session.py        изолированные пользовательские runtime-сессии
+│       ├── states.py         состояния FSM aiogram
+│       ├── app.py            игровые обработчики, polling и клавиатуры
 │       └── messages.py       сообщения оператору и диалога /create (en/ru)
 ├── packs/
 │   ├── lighthouse/           демо-пак «Последний свет»
@@ -92,12 +97,10 @@ OPENAI_API_KEY=sk-...          # пусто, если локальный бэк�
 ```powershell
 python bot.py                          # демо-пак packs/lighthouse
 python bot.py --pack packs/my_world    # свой пак
-python bot.py
-
 python bot.py --reset                  # стереть сохранённый прогресс
 ```
 
-Откройте бота в Telegram и нажмите `/start`. Бот спросит имя героя (можно нажать кнопку с вашим Telegram-именем) и дальше будет обращаться к нему в истории. Приоритет настроек: `.env` > переменные окружения > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
+Откройте бота в Telegram и нажмите `/start`. Бот спросит имя героя (можно нажать кнопку с вашим Telegram-именем) и дальше будет обращаться к нему в истории. Приоритет настроек: переменные окружения > `.env` > `config.json` > значения по умолчанию. Логи: `data/bot.log`.
 
 **О слабом моделе.** Модель пишет только комментарии рассказчика, но на слабом (маленьком локальном) моделе эти тексты могут получаться несвязными, повторяющимися или не по тону. Перед игрой проверьте модель: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, а для своих квестов — более сильную модель или более строгие промпты (см. `docs/pack-format.md`). Если модель не отвечает, бот подставляет авторские заготовки, и игра продолжается без разрушений сюжета.
 
@@ -140,7 +143,7 @@ locations:
 
 Полный справочник: [docs/pack-format.md](docs/pack-format.md).
 
-**Через `/create`.** Отправьте боту `/create` и ответьте на три вопроса: тема, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в созданный пак, используйте `/play` и выберите его в списке.
+**Через `/create`.** Отправьте боту `/create` и ответьте на четыре вопроса: тема, жанр, число сцен (2-6), имя героя. Модель придумывает каркас истории и каждую сцену небольшими JSON-объектами по схеме, каждый объект проверяется (отклонённый ответ возвращается модели с текстом ошибки, до 3 попыток), код собирает пак, валидирует его тем же классом `Pack` и сохраняет в `packs/generated/<имя>/pack.yaml`. Язык определяется по теме. Чтобы сыграть в созданный пак, используйте `/play` и выберите его в списке.
 
 ### Тесты
 
@@ -257,7 +260,7 @@ python bot.py --pack packs/my_world    # your own pack
 python bot.py --reset                  # wipe saved progress
 ```
 
-Open the bot in Telegram and press `/start`. The bot asks for the hero's name (tap your Telegram name or type another one) and then addresses the player by it. Precedence of settings: `.env` > environment variables > `config.json` > defaults. Logs: `data/bot.log`.
+Open the bot in Telegram and press `/start`. The bot asks for the hero's name (tap your Telegram name or type another one) and then addresses the player by it. Settings precedence: environment variables > `.env` > `config.json` > defaults. Logs: `data/bot.log`.
 
 **On a weak model.** The model writes only the narrator's comments, but on a small local model those texts can come out incoherent, repetitive or off-tone. Test the model before playing: `python tools/eval_models.py --pack packs/lighthouse <modelA> <modelB>`, and for your own quests use a stronger model or stricter prompts (see `docs/pack-format.md`). If the model does not answer, the bot substitutes authored fallbacks, and the story continues without breaking.
 
@@ -302,7 +305,7 @@ The loader validates the pack on start and names the broken key. Main sections:
 
 Full reference: [docs/pack-format.md](docs/pack-format.md).
 
-**With `/create`.** Send `/create` to the bot and answer three questions: topic, number of scenes (2-6), the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play a generated pack, use `/play` and select it from the list.
+**With `/create`.** Send `/create` to the bot and answer four questions: topic, genre, number of scenes (2-6), and the hero's name. The model designs the story frame and each scene as small schema-constrained JSON objects, every object is checked (a rejected answer goes back to the model with the error, up to 3 attempts), and the code assembles the pack, validates it with the same `Pack` class and saves it to `packs/generated/<name>/pack.yaml`. The language follows the topic. To play a generated pack, use `/play` and select it from the list.
 
 ### Tests
 
