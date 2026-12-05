@@ -732,8 +732,8 @@ class QuestApp:
                 await message.answer(t(lang, "create_cancelled"))
             except GenerationError as e:
                 await message.answer(t(lang, "create_failed", error=html.escape(str(e))))
-            except Exception:
-                log.error("Pack generation failed (error_type=%s)", type(Exception).__name__)
+            except Exception as exc:
+                log.error("Pack generation failed (error_type=%s)", type(exc).__name__)
                 await message.answer(t(lang, "create_failed", error="internal error, see data/bot.log"))
             else:
                 made = Pack.load(folder)
