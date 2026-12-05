@@ -103,6 +103,18 @@ def test_store_rejects_non_object_json():
             raise AssertionError("the state root must be a JSON object")
 
 
+def test_store_rejects_malformed_nested_sections():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        path.write_text('{"stages": []}', encoding="utf-8")
+        try:
+            Store(path).load()
+        except StoreError:
+            pass
+        else:
+            raise AssertionError("malformed nested state must raise StoreError")
+
+
 def test_forget_user_removes_all_user_scoped_data_only():
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(Path(tmp) / "state.json")
