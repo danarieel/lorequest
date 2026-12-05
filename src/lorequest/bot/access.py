@@ -50,6 +50,13 @@ class AccessMiddleware(BaseMiddleware):
                 log.info("Ignoring stale /start (%.0f s)", age)
                 return None
 
+        if text and text.strip().lower() == "/cancel":
+            token = self.app._active_user.set(uid)
+            try:
+                return await handler(event, data)
+            finally:
+                self.app._active_user.reset(token)
+
         lock = self._locks.get(uid)
         if lock is None:
             lock = asyncio.Lock()
