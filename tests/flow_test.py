@@ -139,7 +139,7 @@ async def run_pack(pack_dir, secret_phrase):
         await say(pack.ui["start_button"])
         check(sent(first.title), "the start button opens the first location")
         await say(pack.ui["start_button"])
-        check(not OUT, "a repeated start button does nothing")
+        check(sent(first.title), "a repeated start button returns to the current location")
         await say(secret_phrase)
         check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
         await say("/hint")
@@ -198,8 +198,8 @@ async def run_pack(pack_dir, secret_phrase):
               "the play menu button works in free chat without changing the state")
         OUT.clear()
         await say("", callback="go:model")
-        check(any("fake" in t for _, _, t, _ in OUT), "the owner model button reports the current model")
-        check(app.runtime_for(OWNER).llm.model == "fake" and app.store.model_of(OWNER) is None,
+        check(any("owner-only-model" in t for _, _, t, _ in OUT), "the owner model button reports the current model")
+        check(app.runtime_for(OWNER).llm.model == "owner-only-model" and app.store.model_of(OWNER) is None,
               "the model callback does not change or persist a model")
 
         token = app._active_user.set(888)
