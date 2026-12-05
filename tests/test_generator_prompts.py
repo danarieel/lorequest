@@ -9,8 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.core.generator_prompts import (  # noqa: E402
-from lorequest.core.generator import GenRequest  # noqa: E402
-from lorequest.core.generator_prompts import (  # noqa: E402
     OPTIONS_PER_SCENE,
     SCENE_FIELDS,
     build_brief_messages,
