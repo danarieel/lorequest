@@ -60,6 +60,28 @@ class SettingsSecurityTests(unittest.TestCase):
         self.assertEqual(settings.access, "owner")
         self.assertEqual(settings.create, "owner")
 
+
+    def test_environment_overrides_dotenv_values(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            Path(temporary, ".env").write_text(
+                "TELEGRAM_TOKEN=123456:dotenv-token",
+                encoding="utf-8",
+            )
+            previous = Path.cwd()
+            try:
+                os.chdir(temporary)
+                with patch.dict(
+                    os.environ,
+                    {"TELEGRAM_TOKEN": "654321:environment-token"},
+                    clear=True,
+                ):
+                    settings = load_settings([])
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(settings.token, "654321:environment-token")
+        self.assertEqual(settings.token_source, "environment variable")
+
     def test_config_example_uses_restrictive_defaults(self) -> None:
         config = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(config["access"], "owner")
