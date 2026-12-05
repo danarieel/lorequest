@@ -44,7 +44,6 @@ MESSAGES = {
         "free_back": "Back to the story",
         "menu_welcome": "Welcome to LoreQuest! Choose an action below to create or play a text adventure.",
         "model_set": "Model: {model}",
-        "model_down": "⚠️ The model API is not responding or model «{model}» was not found. Replies will use fallbacks.",
     },
     "ru": {
         "model_down": "⚠️ API модели не отвечает или модель «{model}» не найдена. Ответы будут заготовками.",
@@ -89,7 +88,6 @@ MESSAGES = {
         "free_back": "К истории",
         "menu_welcome": "Добро пожаловать в LoreQuest! Выберите действие ниже, чтобы создать или сыграть в текстовую историю.",
         "model_set": "Модель: {model}",
-        "model_down": "⚠️ API модели не отвечает или модель «{model}» не найдена. Ответы будут заготовками.",
     },
 }
 
