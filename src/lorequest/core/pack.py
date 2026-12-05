@@ -175,7 +175,9 @@ class Pack:
             if image_name:
                 Pack._validate_image_name(image_name, location_id)
 
-        facts = data.get("facts") or []
+        facts = data.get("facts", [])
+        if facts is None:
+            facts = []
         if not isinstance(facts, list):
             raise PackError("'facts' must be a list")
         for index, fact in enumerate(facts, 1):
@@ -191,7 +193,9 @@ class Pack:
             ):
                 raise PackError(f"facts #{index}: 'text' and non-empty string 'triggers' are required")
 
-        eggs = data.get("easter_eggs") or []
+        eggs = data.get("easter_eggs", [])
+        if eggs is None:
+            eggs = []
         if not isinstance(eggs, list):
             raise PackError("'easter_eggs' must be a list")
         for index, egg in enumerate(eggs, 1):
@@ -207,7 +211,7 @@ class Pack:
             Pack._compile_patterns(patterns, f"easter_eggs #{index}")
 
         secret = data.get("secret_ending")
-        if secret:
+        if secret is not None:
             if not isinstance(secret, dict):
                 raise PackError("'secret_ending' must be a mapping")
             for key in ("location", "patterns", "text"):
@@ -215,27 +219,43 @@ class Pack:
                     raise PackError(f"'secret_ending' has no key '{key}'")
             if not isinstance(secret["location"], str) or not isinstance(secret["text"], str):
                 raise PackError("'secret_ending.location' and 'secret_ending.text' must be strings")
+            if not isinstance(secret["patterns"], list) or not secret["patterns"]:
+                raise PackError("'secret_ending.patterns' must be a non-empty list")
             Pack._compile_patterns(secret["patterns"], "secret_ending")
             if secret.get("image") is not None:
                 Pack._validate_image_name(secret["image"], "secret_ending")
 
-        validation = data.get("validation") or {}
+        validation = data.get("validation", {})
+        if validation is None:
+            validation = {}
         if not isinstance(validation, dict):
             raise PackError("'validation' must be a mapping")
         forbidden = validation.get("forbidden_patterns", [])
         if not isinstance(forbidden, list):
             raise PackError("validation.forbidden_patterns must be a list")
         Pack._compile_patterns(forbidden, "validation.forbidden_patterns")
-        if any(not isinstance(pattern, str) for pattern in forbidden):
-            raise PackError("validation.forbidden_patterns must contain strings")
+        if "required_substring" in validation and not isinstance(validation["required_substring"], str):
+            raise PackError("validation.required_substring must be a string")
+        if "reject_cjk" in validation and not isinstance(validation["reject_cjk"], bool):
+            raise PackError("validation.reject_cjk must be a boolean")
+        if "max_chars" in validation and (
+            isinstance(validation["max_chars"], bool)
+            or not isinstance(validation["max_chars"], int)
+            or validation["max_chars"] < 20
+        ):
+            raise PackError("validation.max_chars must be an integer of at least 20")
 
-        free_chat = data.get("free_chat") or {}
+        free_chat = data.get("free_chat", {})
+        if free_chat is None:
+            free_chat = {}
         if not isinstance(free_chat, dict):
             raise PackError("'free_chat' must be a mapping")
-        hints = data.get("hints") or []
+        hints = data.get("hints", [])
+        if hints is None:
+            hints = []
         if not isinstance(hints, list) or any(not isinstance(hint, str) for hint in hints):
             raise PackError("'hints' must be a list of strings")
-        if data.get("facts") and not isinstance(ui.get("fact_footnote"), str):
+        if facts and not isinstance(ui.get("fact_footnote"), str):
             raise PackError("'facts' are defined but ui.fact_footnote is missing or invalid")
 
         final_image = data["final"].get("image")
