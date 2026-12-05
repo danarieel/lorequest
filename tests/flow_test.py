@@ -232,7 +232,11 @@ async def run_create():
             await a.dp.feed_update(a.bot, u)
 
         await say("", callback="go:start")
-        check(sent(app.pack.ui["intro"][:12]), "the start menu callback uses the clicking user")
+        start_fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        check(
+            await start_fsm.get_state() == Q.playing.state,
+            "the start menu callback uses the clicking user's saved language",
+        )
         await say("", callback="go:create")
         check(sent("Choose the story language"), "the create menu callback uses the clicking user")
         await say("/cancel")
@@ -316,12 +320,14 @@ async def run_create():
         await say("Alex", application=queued_app)
         await queued_app._gen_lock.acquire()
         queued_generation = asyncio.create_task(say("Generate", application=queued_app))
-        fsm = queued_app.dp.fsm.resolve_context(queued_app.bot, OWNER, OWNER)
         for _ in range(20):
-            if await fsm.get_state() == Create.working.state:
+            if sent("Another generation is running"):
                 break
             await asyncio.sleep(0)
-        check(await fsm.get_state() == Create.working.state, "queued generation enters the working state")
+        check(
+            sent("Another generation is running"),
+            "queued generation waits behind the active generation lock",
+        )
         await say("/cancel", application=queued_app)
         queued_app._gen_lock.release()
         await queued_generation
