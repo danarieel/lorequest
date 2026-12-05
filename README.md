@@ -314,6 +314,7 @@ python tests\test_pack.py        # pack validation
 python tests\test_generator.py           # generator orchestration and HTTP layer
 python tests\test_generator_prompts.py   # prompt and JSON schema contracts
 python tests\test_generator_validation.py # malformed model output boundaries
+python -m unittest discover -s tests -p "test_security.py" -v
 python -m unittest discover -s tests -p "test_bot_*.py" -v
 python tests\flow_test.py                # the whole quest and /create dialog; external services are mocked
 
