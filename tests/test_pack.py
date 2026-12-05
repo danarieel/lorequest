@@ -54,6 +54,9 @@ def test_broken_packs_are_rejected():
         "too few options": lambda d: d["locations"][0].update(options=["one"]),
         "missing bridge_premise": lambda d: d["locations"][0].pop("bridge_premise"),
         "secret in a non-existent location": lambda d: d["secret_ending"].update(location="nope"),
+        "options are not a list": lambda d: d["locations"][0].update(options="not a list"),
+        "invalid validation regex": lambda d: d["validation"].update(forbidden_patterns=["("]),
+        "invalid fact structure": lambda d: d.update(facts=[{"triggers": "not-a-list", "text": "fact"}]),
     }
     for name, mutate in cases.items():
         d = copy.deepcopy(base)
