@@ -1,10 +1,8 @@
 """Checks for the pack generator (no model API needed): python tests/test_generator.py"""
 import asyncio
-import copy
 import sys
 from pathlib import Path
 
-import yaml
 from aiohttp import web
 
 ROOT = Path(__file__).resolve().parent.parent
