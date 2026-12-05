@@ -8,10 +8,8 @@ import logging
 import random
 import time
 from contextvars import ContextVar
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
-from aiogram import BaseMiddleware, Bot, Dispatcher, F, types
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramUnauthorizedError
@@ -27,24 +25,14 @@ from ..core.generator import (MAX_SCENES, MIN_SCENES, GenerationCancelled, Gener
                               normalize_hero, normalize_topic)
 from ..core.llm import LLM
 from ..core.registry import PackRegistry
+from .access import AccessMiddleware
 from .messages import t
+from .session import UserRuntime
 from ..core.pack import Location, Pack
 from ..core.store import Store
 
 log = logging.getLogger("lorequest")
 FREE = "free"
-@dataclass
-class UserRuntime:
-    """Mutable quest runtime isolated to one Telegram user."""
-
-    pack: Pack | None
-    llm: LLM | None
-    used_facts: list[str] = field(default_factory=list)
-    history: list[dict] = field(default_factory=list)
-    phrase_bag: list[str] = field(default_factory=list)
-    last_phrase: str | None = None
-
-
 TONES = {
     "horror": ("Horror", "Хоррор"), "fantasy": ("Fantasy", "Фэнтези"), "mystery": ("Mystery", "Детектив"),
     "adventure": ("Adventure", "Приключение"), "sci-fi": ("Sci-fi", "Фантастика"), "humor": ("Humor", "Юмор"),
@@ -67,36 +55,6 @@ class Create(StatesGroup):
     hero = State()       # waiting for the hero's name
     confirm = State()    # waiting for "Generate" / "Cancel"
     working = State()    # the generation is running
-
-
-class AccessMiddleware(BaseMiddleware):
-    """Lets in only allowed users (see QuestApp.is_allowed) and drops stale /start commands."""
-
-    def __init__(self, app: "QuestApp"):
-        self.app = app
-
-    async def __call__(self, handler, event, data):
-        uid = event.from_user.id if event.from_user else None
-        chat = getattr(event, "chat", None)
-        if chat is None:
-            chat = getattr(getattr(event, "message", None), "chat", None)
-        if chat is not None and chat.type != "private":
-            log.info("Ignoring updates outside private chats")
-            return None
-        if not self.app.is_allowed(uid):
-            log.info("Ignoring message from an unauthorized user")
-            return None
-        text, date = getattr(event, "text", None), getattr(event, "date", None)
-        if text and text.startswith("/start") and date:
-            age = (datetime.now(timezone.utc) - date).total_seconds()
-            if age > 900:  # a /start queued during downtime must not start a quest retroactively
-                log.info("Ignoring stale /start (%.0f s)", age)
-                return None
-        token = self.app._active_user.set(uid)
-        try:
-            return await handler(event, data)
-        finally:
-            self.app._active_user.reset(token)
 
 
 class QuestApp:
