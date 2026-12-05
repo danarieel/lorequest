@@ -176,7 +176,7 @@ async def run_create():
         root = Path(tmp) / "packs"                       # a packs root with the demo pack inside
         (root / "lighthouse").mkdir(parents=True)
         (root / "lighthouse" / "pack.yaml").write_text((ROOT / "packs/lighthouse/pack.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-        app, _ = make_app("packs/template", tmp, registry=PackRegistry(root), create="allowed")
+        app, _ = make_app("packs/template", tmp, access="anyone", registry=PackRegistry(root), create="allowed")
         app.s.generated_dir = root / "generated"
         fake = gen_fakes.FakeLLM(GenRequest("A haunted lighthouse", 3, "Alex"))
         app.llm.chat_json, app.llm.chat_text = fake.chat_json, fake.chat_text
@@ -227,8 +227,13 @@ async def run_create():
         title = Pack.load(folders[0]).meta["title"]
         check(app.runtime_for(OWNER).pack.meta["title"] == title and sent(app.runtime_for(OWNER).pack.ui["intro"][:6]), "pressing a quest switches only this user pack and starts it")
         await say("", callback="pk:../../etc"); check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
-        await say("/play", uid=888, application=make_app("packs/template", tmp, access="anyone", create="allowed")[0])
-        check(sent("Only the owner"), "other users cannot switch the quest when create=owner")
+        await say("/play", uid=888)
+        check(sent("Which quest"), "an allowed user can choose their own quest")
+        await say("", uid=888, callback=f"pk:{pack_id}")
+        check(app.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
+              "a user's pack choice does not replace the owner's pack")
+        check(app.runtime_for(OWNER).pack.meta["title"] == title,
+              "switching another user's pack leaves the owner's runtime unchanged")
 
         await say("/create"); await say("Another topic"); await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
