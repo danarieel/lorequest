@@ -1,19 +1,51 @@
+# Secrets and local configuration
 .env
+.env.*
+!.env.example
 config.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
+# Runtime state, logs, exports, and local data
 data/
 *.log
+*.dump
+*.sql
+*.sqlite
+*.sqlite3
+*.db
+eval_results.md
+*_redacted_export.*
+*_user_data.*
+
+# Python environments and caches
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 .venv/
 venv/
+*.egg-info/
+build/
+dist/
+
+# IDE / OS files
 .vscode/
-# private packs, generated packs and generated art stay local
+.idea/
+.DS_Store
+Thumbs.db
+
+# Private and generated quest content
 packs/generated/
 packs_private/
 packs/**/*.jpg
 packs/**/*.jpeg
 packs/**/*.png
 packs/**/*.webp
-*.egg-info/
-build/
-dist/
