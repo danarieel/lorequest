@@ -123,10 +123,12 @@ class Pack:
                 if key not in value:
                     raise PackError(f"Section '{section}' has no key '{key}'")
 
-        for section in ("meta", "persona", "prompts", "final"):
-            for key, value in data[section].items():
-                if key != "image" and not isinstance(value, str | int | float | bool | list | dict | type(None)):
-                    raise PackError(f"Section '{section}.{key}' has an unsupported value")
+        for section, keys in REQUIRED.items():
+            for key in keys:
+                if section == "ui" and key == "next_phrases":
+                    continue
+                if not isinstance(data[section][key], str):
+                    raise PackError(f"{section}.{key} must be a string")
 
         ui = data["ui"]
         for key, value in ui.items():
