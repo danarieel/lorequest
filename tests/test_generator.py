@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import gen_fakes  # noqa: E402
 from lorequest.core import generator as g  # noqa: E402
 from lorequest.core.llm import LLM  # noqa: E402
+from lorequest.core.names import required_for_request  # noqa: E402
 from lorequest.core.pack import Pack  # noqa: E402
 
 
@@ -58,6 +59,22 @@ def test_llm_required_substring_is_request_scoped():
     reply = "The narrator addresses Bob directly in this sufficiently long reply."
     assert llm.valid(reply, required="Bob")
     assert not llm.valid(reply, required="Alice")
+
+
+def test_generated_pack_uses_its_own_required_name_and_russian_stem():
+    pack = Pack.load(ROOT / "packs/template")
+    pack.meta["generated_by"] = "lorequest /create"
+    pack.meta["language"] = "en"
+    pack.validation["required_substring"] = "alex"
+    required = required_for_request(pack, "Bob")
+    llm = LLM(pack, "http://localhost/v1", "m", "")
+    assert required == "alex"
+    assert llm.valid("Alex is addressed in this sufficiently long narrator reply.", required=required)
+
+    pack.meta["generated_by"] = None
+    pack.meta["language"] = "ru"
+    assert required_for_request(pack, "Алексей") == "алекс"
+    assert llm.valid("Хранитель обращается к Алексу в этом достаточно длинном ответе.", required="алекс")
 
 
 def test_validators_explain_what_is_wrong():
