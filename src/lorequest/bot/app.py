@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import html
 import logging
 import random
 import time
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, types
@@ -30,6 +33,17 @@ from ..core.store import Store
 
 log = logging.getLogger("lorequest")
 FREE = "free"
+@dataclass
+class UserRuntime:
+    """Mutable quest runtime isolated to one Telegram user."""
+
+    pack: Pack | None
+    llm: LLM | None
+    used_facts: list[str] = field(default_factory=list)
+    phrase_bag: list[str] = field(default_factory=list)
+    last_phrase: str | None = None
+
+
 TONES = {
     "horror": ("Horror", "Хоррор"), "fantasy": ("Fantasy", "Фэнтези"), "mystery": ("Mystery", "Детектив"),
     "adventure": ("Adventure", "Приключение"), "sci-fi": ("Sci-fi", "Фантастика"), "humor": ("Humor", "Юмор"),
@@ -71,23 +85,26 @@ class AccessMiddleware(BaseMiddleware):
             if age > 900:  # a /start queued during downtime must not start a quest retroactively
                 log.info("Ignoring stale /start (%.0f s)", age)
                 return None
-        return await handler(event, data)
+        token = self.app._active_user.set(uid)
+        try:
+            return await handler(event, data)
+        finally:
+            self.app._active_user.reset(token)
 
 
 class QuestApp:
     def __init__(self, pack: Pack | None, settings: Settings, store: Store, llm: LLM | None, bot: Bot | None = None,
                  registry: PackRegistry | None = None):
-        self.pack, self.s, self.store, self.llm = pack, settings, store, llm
-        self.ui = pack.ui if pack else None
+        self.s, self.store = settings, store
+        self._default_runtime = UserRuntime(pack, llm)
+        self._runtimes: dict[int, UserRuntime] = {}
+        self._active_user: ContextVar[int | None] = ContextVar("lorequest_active_user", default=None)
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
         self.history: dict[int, list[dict]] = {}
-        self.used_facts: dict[int, list[str]] = {}
-        self._gen_lock = asyncio.Lock()   # one generation at a time: it keeps the GPU busy for minutes
-        self._cancel: set[int] = set()    # chats whose running generation was cancelled
-        self._bag: dict[int, list[str]] = {}
-        self._last_phrase: dict[int, str] = {}
-        self.registry = registry or PackRegistry(settings.pack_dir.parent)   # where /play looks for packs
+        self._gen_lock = asyncio.Lock()
+        self._cancel: set[int] = set()
+        self.registry = registry or PackRegistry(settings.pack_dir.parent)
         self.dp.message.outer_middleware(AccessMiddleware(self))
         self.dp.callback_query.outer_middleware(AccessMiddleware(self))
         self._register()
@@ -101,13 +118,47 @@ class QuestApp:
             return True
         return s.access == "list" and uid in s.allowed_ids
 
+    def runtime_for(self, uid: int | None = None) -> UserRuntime:
+        """Return the active user's runtime, cloning the default runtime on first use."""
+        user_id = self._active_user.get() if uid is None else uid
+        if user_id is None:
+            return self._default_runtime
+        if user_id not in self._runtimes:
+            base = self._default_runtime
+            cloned_llm = copy.copy(base.llm) if base.llm is not None else None
+            if cloned_llm is not None:
+                if base.llm.reviewer is base.llm:
+                    cloned_llm.reviewer = cloned_llm
+                else:
+                    cloned_llm.reviewer = copy.copy(base.llm.reviewer)
+            self._runtimes[user_id] = UserRuntime(base.pack, cloned_llm)
+        return self._runtimes[user_id]
+
+    @property
+    def pack(self) -> Pack | None:
+        return self.runtime_for().pack
+
+    @property
+    def llm(self) -> LLM | None:
+        return self.runtime_for().llm
+
+    @property
+    def ui(self) -> dict | None:
+        pack = self.pack
+        return pack.ui if pack else None
+
     def switch_pack(self, pack: Pack):
-        """Make `pack` the active quest of the bot (for everyone; a pack per user is on the roadmap)."""
-        self.pack, self.ui = pack, pack.ui
-        self.llm = LLM(pack, self.s.base_url, self.s.model, self.s.api_key, self.s.review_model)
-        self._bag.clear()
-        self._last_phrase.clear()
-        self.used_facts.clear()
+        """Switch only the active user's quest runtime."""
+        runtime = self.runtime_for()
+        model = runtime.llm.model if runtime.llm is not None else self.s.model
+        runtime.pack = pack
+        runtime.llm = LLM(pack, self.s.base_url, model, self.s.api_key, self.s.review_model)
+        runtime.used_facts.clear()
+        runtime.phrase_bag.clear()
+        runtime.last_phrase = None
+        user_id = self._active_user.get()
+        if user_id is not None:
+            self.history.pop(user_id, None)
 
 
     # ---------- keyboards ----------
@@ -121,17 +172,18 @@ class QuestApp:
                                    resize_keyboard=True, one_time_keyboard=True)
 
     def next_phrase(self, chat_id: int) -> str:
-        """Return a shuffled continuation phrase without sharing state across chats."""
-        bag = self._bag.setdefault(chat_id, [])
-        if not bag:
-            bag.extend(self.ui["next_phrases"])
-            random.shuffle(bag)
-            previous = self._last_phrase.get(chat_id)
-            if len(bag) > 1 and bag[-1] == previous:
-                bag[0], bag[-1] = bag[-1], bag[0]
-        phrase = bag.pop()
-        self._last_phrase[chat_id] = phrase
-        return phrase
+        """Return a shuffled continuation phrase from this user's private bag."""
+        runtime = self.runtime_for(chat_id)
+        if not runtime.phrase_bag:
+            runtime.phrase_bag = list(self.ui["next_phrases"])
+            random.shuffle(runtime.phrase_bag)
+            if len(runtime.phrase_bag) > 1 and runtime.phrase_bag[-1] == runtime.last_phrase:
+                runtime.phrase_bag[0], runtime.phrase_bag[-1] = (
+                    runtime.phrase_bag[-1],
+                    runtime.phrase_bag[0],
+                )
+        runtime.last_phrase = runtime.phrase_bag.pop()
+        return runtime.last_phrase
 
     def kb_next(self, chat_id: int) -> ReplyKeyboardMarkup:
         return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.next_phrase(chat_id))]], resize_keyboard=True,
@@ -191,7 +243,7 @@ class QuestApp:
         if self.s.access == "owner":
             rows.append([
                 InlineKeyboardButton(
-                    text=f"🔍 Модель: {self.s.model}",
+                    text=f"🔍 Модель: {self.llm.model if self.llm else self.s.model}",
                     callback_data=f"go:model:{self.s.model}",
                 )
             ])
@@ -350,7 +402,7 @@ class QuestApp:
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback, required_substring=hero.lower())
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
-        fact = pack.find_fact(choice, self.used_facts.setdefault(chat_id, []))
+        fact = pack.find_fact(choice, self.runtime_for(chat_id).used_facts)
         if fact:
             text += "\n\n" + self.ui["fact_footnote"].format(fact=html.escape(fact))
         await message.answer(text)
@@ -493,8 +545,8 @@ class QuestApp:
                     return
                 model = action[len("model:"):]
                 if model:
-                    self.s.model = model
-                    self.switch_pack(self.pack)   # re-creates the LLM bound to the chosen model
+                    if self.llm is not None:
+                    self.llm.model = model
                     await cb.message.answer(t(self.s.operator_language, "model_set", model=model))
 
         @dp.message(Q.playing, F.text)
@@ -553,7 +605,7 @@ class QuestApp:
 
     def can_switch(self, uid: int | None) -> bool:
         """Only the owner may switch the global pack until runtimes are isolated per user."""
-        return uid is not None and uid == self.s.owner_id and self.s.access == "owner"
+        return self.is_allowed(uid)
 
     def kb_packs(self) -> InlineKeyboardMarkup:
         current = self.registry.id_of(self.pack.root) if self.pack else None
