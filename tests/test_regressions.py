@@ -1,8 +1,8 @@
 """Regression tests for bugs found during the repository audit."""
 from pathlib import Path
-import tempfile
-import sys
 import os
+import sys
+import tempfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lorequest.core.llm import LLM
 from lorequest.core.pack import Pack
-from lorequest.core.store import Store
+from lorequest.core.store import Store, StoreError
 from lorequest.config import load_settings
 
 
@@ -18,7 +18,6 @@ def test_security_sensitive_defaults_are_owner_only():
     with tempfile.TemporaryDirectory() as tmp:
         previous = Path.cwd()
         try:
-            import os
             os.chdir(tmp)
             with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-token"}, clear=True):
                 settings = load_settings(["--config", "missing.json"])
@@ -60,6 +59,48 @@ def test_pack_image_paths_cannot_escape_pack_directory():
     assert pack.image_path("cover.png") == (ROOT / "packs/lighthouse" / "cover.png").resolve()
     assert pack.image_path("../../.env") is None
     assert pack.image_path(None) is None
+
+
+def test_store_writes_atomically_and_preserves_state():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        store = Store(path)
+        store.save_stage(101, "landing")
+        store.set_name(101, "Alex")
+
+        assert store.stage(101) == "landing"
+        assert store.name(101) == "Alex"
+        assert list(Path(tmp).glob(".state.json.*.tmp")) == []
+
+
+def test_corrupt_store_fails_closed_without_overwriting_data():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        original = '{"stages": '
+        path.write_text(original, encoding="utf-8")
+        store = Store(path)
+
+        try:
+            store.update(stages={"101": "landing"})
+        except StoreError:
+            pass
+        else:
+            raise AssertionError("corrupt state must raise StoreError")
+
+        assert path.read_text(encoding="utf-8") == original
+        assert list(Path(tmp).glob(".state.json.*.tmp")) == []
+
+
+def test_store_rejects_non_object_json():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        path.write_text("[]", encoding="utf-8")
+        try:
+            Store(path).load()
+        except StoreError:
+            pass
+        else:
+            raise AssertionError("the state root must be a JSON object")
 
 
 def test_forget_user_removes_all_user_scoped_data_only():
