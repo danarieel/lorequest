@@ -208,7 +208,6 @@ class QuestApp:
         self.history.pop(chat_id, None)
         if hero is None:
             hero = (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
-        self.llm.required = (hero or "traveler").lower()   # the narrator addresses the player by the hero's name
         await self.enter_stage(state, chat_id, self.pack.first.id)
         await state.update_data(hero=hero, custom=False, started=False, next_action=None, choices=[], hint_level=0, secret=False)
         await self.bot.send_message(chat_id, self.ui["intro"], reply_markup=self.kb_start())
@@ -245,7 +244,7 @@ class QuestApp:
         steps = "\n".join(f"{i}) {c}" for i, c in enumerate(choices, 1))
         prompt = self.pack.prompts["verdict"].format(steps=steps, hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
-            return await self.llm.ask([{"role": "user", "content": prompt}], fallback="")
+            return await self.llm.ask([{"role": "user", "content": prompt}], fallback="", required_substring=hero.lower())
 
     async def advance(self, chat_id: int, state: FSMContext, action: str):
         """Go to the next location (action is its id) or to the final (action == 'final')."""
@@ -337,7 +336,7 @@ class QuestApp:
         prompt = pack.prompts["comment"].format(
             context=loc.context, choice=choice, instruction=loc.instruction, reminder=pack.prompts["reminder"], hero=hero)
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
-            ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback)
+            ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback, required_substring=hero.lower())
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
         fact = pack.find_fact(choice, self.used_facts)
         if fact:
@@ -349,7 +348,7 @@ class QuestApp:
         if is_custom and loc.bridge_premise:
             bridge_prompt = pack.prompts["bridge"].format(choice=choice, premise=loc.bridge_premise, hero=hero)
             async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
-                bridge = await self.llm.ask([{"role": "user", "content": bridge_prompt}], fallback="")
+                bridge = await self.llm.ask([{"role": "user", "content": bridge_prompt}], fallback="", required_substring=hero.lower())
             if bridge:
                 await message.answer(self.ui["bridge_format"].format(text=html.escape(bridge)))
                 await asyncio.sleep(2)
@@ -409,7 +408,6 @@ class QuestApp:
             hero = normalize_hero(message.from_user.first_name or "traveler") or "traveler"
             await state.update_data(hero=hero)
             self.store.set_name(message.from_user.id, hero)
-            self.llm.required = hero.lower()
             await self.begin(message.chat.id, state)
 
         @dp.message(Q.name, F.text)
@@ -425,7 +423,6 @@ class QuestApp:
                 return
             await state.update_data(hero=hero)
             self.store.set_name(message.from_user.id, hero)
-            self.llm.required = hero.lower()
             # If we're in an active game, just confirm the change and return to the game
             cur_state = await state.get_state()
             if cur_state == Q.playing.state:
