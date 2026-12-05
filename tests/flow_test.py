@@ -37,7 +37,9 @@ async def fake_call(self, method, request_timeout=None):
     rm = getattr(method, "reply_markup", None)
     kb = [b.text for row in rm.keyboard for b in row] if rm is not None and hasattr(rm, "keyboard") else None
     if rm is not None and hasattr(rm, "inline_keyboard"):
-        kb = [(b.text, b.callback_data) for row in rm.inline_keyboard for b in row]  # inline buttons: (label, data)
+        buttons = [b for row in rm.inline_keyboard for b in row]
+        assert all(len((b.callback_data or "").encode("utf-8")) <= 64 for b in buttons)
+        kb = [(b.text, b.callback_data) for b in buttons]  # inline buttons: (label, data)
     OUT.append((chat, name, getattr(method, "text", None) or getattr(method, "caption", None) or "", kb))
     return types.Message(message_id=1, date=dt.datetime.now(), chat=types.Chat(id=1, type="private"))
 
@@ -173,6 +175,8 @@ async def run_pack(pack_dir, secret_phrase):
         for access, allowed, uid, expect in (("owner", frozenset({999}), 999, False), ("list", frozenset({999}), 999, True),
                                              ("list", frozenset({999}), 888, False), ("anyone", frozenset(), 888, True)):
             app2, _ = make_app(pack_dir, tmp, access=access, allowed=allowed)
+            if access == "anyone":
+                check(not app2.can_switch(uid), "global pack switching is owner-only even with access=anyone")
             OUT.clear()
             u = types.Update(update_id=900 + uid, message=types.Message(
                 message_id=1, date=dt.datetime.now(dt.timezone.utc), chat=types.Chat(id=uid, type="private"),

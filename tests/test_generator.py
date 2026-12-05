@@ -43,6 +43,15 @@ def test_language_detection_and_name_stem():
     assert g.name_stem("Alex", "en") == "alex"
 
 
+def test_reviewer_reuses_main_llm_when_model_is_unchanged():
+    pack = Pack.load(ROOT / "packs/template")
+    same = LLM(pack, "http://localhost/v1", "m", "", "m")
+    assert same.reviewer is same
+    separate = LLM(pack, "http://localhost/v1", "m", "", "m2")
+    assert separate.reviewer is not separate
+    assert separate.reviewer.model == "m2"
+
+
 def test_validators_explain_what_is_wrong():
     req = g.GenRequest("A haunted lighthouse", 3, "Alex")
     good = gen_fakes.scene(req, 1)

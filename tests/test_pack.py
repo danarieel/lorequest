@@ -43,6 +43,7 @@ def test_facts_are_attached_by_code():
     pack = Pack.load(ROOT / "packs/lighthouse")
     used: list[str] = []
     assert "beacon" in pack.find_fact("Light a signal fire on the rocks.", used)
+    assert pack.find_fact("Разжечь сигнальный костёр на камнях.", [])
     assert pack.find_fact("Say nothing", used) is None
 
 
