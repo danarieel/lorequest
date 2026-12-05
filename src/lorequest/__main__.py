@@ -1,5 +1,5 @@
 """Run: python bot.py [--pack packs/lighthouse] [--reset]   (or `python -m lorequest ...` after `pip install -e .`)
-If --pack is not provided, the bot starts in "menu only" mode (no active quest, only /create and /play)."""
+If --pack is not provided, the default demo pack at packs/lighthouse is loaded."""
 from __future__ import annotations
 
 import asyncio
