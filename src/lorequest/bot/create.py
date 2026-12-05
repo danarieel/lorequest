@@ -72,7 +72,7 @@ def register_create_handlers(app: QuestApp) -> None:
         app.switch_pack(pack)
         app.store.set_pack(cb.from_user.id, cb.data[3:])
         await state.clear()
-        if cb.data[3:].startswith("generated/"):  # a pack made by /create already knows its hero
+        if cb.data[3:].startswith("generated/"):  # generated packs carry validation.required_substring from the generator
             await app.begin(chat_id, state)
         else:
             await app.ask_hero(chat_id, state, own=cb.from_user.first_name or "")
