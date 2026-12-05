@@ -314,6 +314,10 @@ async def run_create():
         queued_runtime.llm.chat_json = fake.chat_json
         queued_runtime.llm.chat_text = fake.chat_text
         queued_state = queued_app.dp.fsm.resolve_context(queued_app.bot, OWNER, OWNER)
+        await queued_state.set_data({"lang": "en"})
+        await queued_state.set_state(Create.confirm)
+        await say("Generate", application=queued_app)
+        check(sent("dialog expired"), "an expired generation dialog is rejected safely")
         await queued_state.set_data({
             "lang": "en",
             "topic": "A queued lighthouse mystery",
