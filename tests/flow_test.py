@@ -13,7 +13,7 @@ from aiogram import Bot, types  # noqa: E402
 from aiogram.exceptions import TelegramForbiddenError  # noqa: E402
 
 import gen_fakes  # noqa: E402
-from lorequest.bot.app import FREE, Q, QuestApp  # noqa: E402
+from lorequest.bot.app import Create, FREE, Q, QuestApp  # noqa: E402
 from lorequest.bot.messages import t  # noqa: E402
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.config import Settings  # noqa: E402
