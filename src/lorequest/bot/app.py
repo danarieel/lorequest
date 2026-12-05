@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import html
 import logging
 import random
@@ -27,7 +26,7 @@ from ..core.llm import LLM
 from ..core.registry import PackRegistry
 from .access import AccessMiddleware
 from .messages import t
-from .session import UserRuntime
+from .session import RuntimeRegistry
 from ..core.pack import Location, Pack
 from ..core.store import Store
 
@@ -61,14 +60,13 @@ class QuestApp:
     def __init__(self, pack: Pack | None, settings: Settings, store: Store, llm: LLM | None, bot: Bot | None = None,
                  registry: PackRegistry | None = None):
         self.s, self.store = settings, store
-        self._default_runtime = UserRuntime(pack, llm)
-        self._runtimes: dict[int, UserRuntime] = {}
         self._active_user: ContextVar[int | None] = ContextVar("lorequest_active_user", default=None)
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
         self._gen_lock = asyncio.Lock()
         self._cancel: set[int] = set()
         self.registry = registry or PackRegistry(settings.pack_dir.parent)
+        self._sessions = RuntimeRegistry(pack, llm, settings, store, self.registry)
         access_middleware = AccessMiddleware(self)
         self.dp.message.outer_middleware(access_middleware)
         self.dp.callback_query.outer_middleware(access_middleware)
@@ -83,38 +81,10 @@ class QuestApp:
             return True
         return s.access == "list" and uid in s.allowed_ids
 
-    def runtime_for(self, uid: int | None = None) -> UserRuntime:
-        """Return the active user's runtime, cloning the default runtime on first use."""
+    def runtime_for(self, uid: int | None = None):
+        """Return the active user's isolated runtime."""
         user_id = self._active_user.get() if uid is None else uid
-        if user_id is None:
-            return self._default_runtime
-        if user_id not in self._runtimes:
-            base = self._default_runtime
-            pack = base.pack
-            selected_pack_id = self.store.pack_of(user_id)
-            selected_pack = self.registry.load(selected_pack_id) if selected_pack_id else None
-            selected_model = self.store.model_of(user_id)
-            model = selected_model or (base.llm.model if base.llm is not None else self.s.model)
-            if selected_pack is not None:
-                pack = selected_pack
-                cloned_llm = LLM(
-                    pack,
-                    self.s.base_url,
-                    model,
-                    self.s.api_key,
-                    self.s.review_model,
-                )
-            else:
-                cloned_llm = copy.copy(base.llm) if base.llm is not None else None
-                if cloned_llm is not None:
-                    if base.llm.reviewer is base.llm:
-                        cloned_llm.reviewer = cloned_llm
-                    else:
-                        cloned_llm.reviewer = copy.copy(base.llm.reviewer)
-            if cloned_llm is not None:
-                cloned_llm.model = model
-            self._runtimes[user_id] = UserRuntime(pack, cloned_llm)
-        return self._runtimes[user_id]
+        return self._sessions.for_user(user_id)
 
     @property
     def pack(self) -> Pack | None:
@@ -131,14 +101,7 @@ class QuestApp:
 
     def switch_pack(self, pack: Pack):
         """Switch only the active user's quest runtime."""
-        runtime = self.runtime_for()
-        model = runtime.llm.model if runtime.llm is not None else self.s.model
-        runtime.pack = pack
-        runtime.llm = LLM(pack, self.s.base_url, model, self.s.api_key, self.s.review_model)
-        runtime.used_facts.clear()
-        runtime.phrase_bag.clear()
-        runtime.last_phrase = None
-        runtime.history.clear()
+        return self._sessions.switch_pack(self._active_user.get(), pack)
 
 
     # ---------- keyboards ----------
