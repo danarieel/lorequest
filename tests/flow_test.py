@@ -299,22 +299,31 @@ async def run_create():
         await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
-        await say("/create")
-        await say("", callback="lang:en")
-        await say("A queued lighthouse mystery")
-        await say("Horror")
-        await say("3")
-        await say("Alex")
-        await app._gen_lock.acquire()
-        queued_generation = asyncio.create_task(say("Generate"))
-        fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        queued_app, _ = make_app(
+            "packs/template",
+            tmp,
+            access="anyone",
+            create="allowed",
+        )
+        queued_app.s.generated_dir = root / "queued-generated"
+        queued_app.llm.chat_json = fake.chat_json
+        queued_app.llm.chat_text = fake.chat_text
+        await say("/create", application=queued_app)
+        await say("", callback="lang:en", application=queued_app)
+        await say("A queued lighthouse mystery", application=queued_app)
+        await say("Horror", application=queued_app)
+        await say("3", application=queued_app)
+        await say("Alex", application=queued_app)
+        await queued_app._gen_lock.acquire()
+        queued_generation = asyncio.create_task(say("Generate", application=queued_app))
+        fsm = queued_app.dp.fsm.resolve_context(queued_app.bot, OWNER, OWNER)
         for _ in range(20):
             if await fsm.get_state() == Create.working.state:
                 break
             await asyncio.sleep(0)
         check(await fsm.get_state() == Create.working.state, "queued generation enters the working state")
-        await say("/cancel")
-        app._gen_lock.release()
+        await say("/cancel", application=queued_app)
+        queued_app._gen_lock.release()
         await queued_generation
         check(sent("Cancelled"), "a queued generation can be cancelled before it starts")
 
