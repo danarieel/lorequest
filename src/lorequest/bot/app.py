@@ -276,7 +276,7 @@ class QuestApp:
             return
         raw = message.text.strip()[:300]  # limit: long input must not bloat the model context
         chat_id = message.chat.id
-        ui, pack = self.ui, self.pack
+        pack = self.pack
         hero = await self._hero(state, chat_id)
 
         # the secret ending, on its own location
@@ -654,7 +654,7 @@ class QuestApp:
         """Find out which bot we run as; a bad token gives a clear error instead of a traceback."""
         s = self.s
         try:
-            me = await self.bot.get_me()
+            await self.bot.get_me()
         except TelegramUnauthorizedError:
             raise SystemExit(t(s.operator_language, "token_rejected", source=s.token_source,
                                bot_id=s.token.split(":")[0]))
