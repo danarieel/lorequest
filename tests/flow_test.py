@@ -214,12 +214,6 @@ async def run_create():
         app.llm.chat_json, app.llm.chat_text = fake.chat_json, fake.chat_text
         n = 500
 
-        await say("", callback="go:start")
-        check(sent("Choose the story language"), "the start menu callback uses the clicking user")
-        await say("", callback="go:create")
-        check(sent("Choose the story language"), "the create menu callback uses the clicking user")
-        await say("/cancel")
-
         async def say(text, uid=OWNER, application=None, first_name="Alex", callback=None):
             nonlocal n
             n += 1
@@ -236,6 +230,12 @@ async def run_create():
                 u = types.Update(update_id=n, message=types.Message(message_id=n, date=dt.datetime.now(dt.timezone.utc), chat=chat,
                                                                     from_user=user, text=text, entities=ents))
             await a.dp.feed_update(a.bot, u)
+
+        await say("", callback="go:start")
+        check(sent("Choose the story language"), "the start menu callback uses the clicking user")
+        await say("", callback="go:create")
+        check(sent("Choose the story language"), "the create menu callback uses the clicking user")
+        await say("/cancel")
 
         await say("/create")
         check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
