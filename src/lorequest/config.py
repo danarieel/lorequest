@@ -98,13 +98,27 @@ def load_settings(argv=None) -> Settings:
         raise SystemExit('config.json: "access" must be "owner", "list" or "anyone"')
     if cfg["create"] not in ("owner", "allowed", "off"):
         raise SystemExit('config.json: "create" must be "owner", "allowed" or "off"')
-    try:
-        owner_id = int(cfg.get("owner_id", 0))
-        allowed_ids = frozenset(int(user_id) for user_id in cfg["allowed_ids"])
-    except (TypeError, ValueError) as exc:
-        raise SystemExit("config.json: owner_id and allowed_ids must be integers") from exc
-    if not isinstance(cfg["allowed_ids"], list):
+    raw_allowed_ids = cfg.get("allowed_ids")
+    if not isinstance(raw_allowed_ids, list):
         raise SystemExit("config.json: allowed_ids must be a JSON array")
+
+    raw_owner_id = cfg.get("owner_id", 0)
+    if isinstance(raw_owner_id, bool) or not isinstance(raw_owner_id, (int, str)):
+        raise SystemExit("config.json: owner_id must be an integer")
+    if any(isinstance(user_id, bool) or not isinstance(user_id, (int, str)) for user_id in raw_allowed_ids):
+        raise SystemExit("config.json: allowed_ids must contain integers")
+
+    try:
+        owner_id = int(raw_owner_id)
+        allowed_ids = frozenset(int(user_id) for user_id in raw_allowed_ids)
+    except ValueError as exc:
+        raise SystemExit("config.json: owner_id and allowed_ids must be integers") from exc
+    if owner_id < 0 or any(user_id <= 0 for user_id in allowed_ids):
+        raise SystemExit("config.json: owner_id must be non-negative and allowed_ids must be positive")
+
+    for key in ("model", "base_url", "api_key", "review_model", "generated_dir"):
+        if cfg.get(key) is not None and not isinstance(cfg[key], str):
+            raise SystemExit(f"config.json: {key} must be a string")
     if not isinstance(cfg["operator_language"], str) or cfg["operator_language"] not in ("en", "ru"):
         raise SystemExit('config.json: "operator_language" must be "en" or "ru"')
 
