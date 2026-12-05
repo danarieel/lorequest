@@ -13,8 +13,7 @@ from aiogram import Bot, types  # noqa: E402
 from aiogram.exceptions import TelegramForbiddenError  # noqa: E402
 
 import gen_fakes  # noqa: E402
-from lorequest.bot.app import Create, FREE, Q, QuestApp  # noqa: E402
-from lorequest.bot.messages import t  # noqa: E402
+from lorequest.bot.app import Create, Q, QuestApp  # noqa: E402
 from lorequest.core.generator import GenRequest  # noqa: E402
 from lorequest.config import Settings  # noqa: E402
 from lorequest.core.llm import LLM  # noqa: E402
@@ -128,26 +127,39 @@ async def run_pack(pack_dir, secret_phrase):
         OUT.clear()
         first = pack.first
         check(not OUT, "the bot writes nothing before /start")
-        await say("/start"); check(sent(pack.ui["intro"][:12]), "/start auto-uses Telegram name and starts the quest")
-        await say("/start", age=3600); check(not OUT, "a stale /start is ignored")
-        await say("1"); check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
-        await say(pack.ui["start_button"]); check(sent(first.title), "the start button opens the first location")
-        await say(pack.ui["start_button"]); check(not OUT, "a repeated start button does nothing")
-        await say(secret_phrase); check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
-        await say("/hint"); check(sent(pack.hints[0]), "/hint during the story")
-        await say("1"); check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
-        await say("2"); check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
+        await say("/start")
+        check(sent(pack.ui["intro"][:12]), "/start auto-uses Telegram name and starts the quest")
+        await say("/start", age=3600)
+        check(not OUT, "a stale /start is ignored")
+        await say("1")
+        check(sent(pack.ui["press_start"]), "moves are not accepted before the start button")
+        await say(pack.ui["start_button"])
+        check(sent(first.title), "the start button opens the first location")
+        await say(pack.ui["start_button"])
+        check(not OUT, "a repeated start button does nothing")
+        await say(secret_phrase)
+        check(sent(pack.secret["early_reply"]), "the secret phrase before its location gives a hint")
+        await say("/hint")
+        check(sent(pack.hints[0]), "/hint during the story")
+        await say("1")
+        check(sent(pack.persona["speaker_label"]), "a ready-made option gets a comment")
+        await say("2")
+        check(sent(pack.ui["waiting_confirm"]), "no move is accepted until the continue button is pressed")
         for loc in pack.locations[1:]:
-            await say(button()); check(sent(loc.title), f"the button leads to '{loc.id}'")
+            await say(button())
+            check(sent(loc.title), f"the button leads to '{loc.id}'")
             custom = loc.custom_key
-            await say(custom); await say("blow everything up")
+            await say(custom)
+            await say("blow everything up")
             if loc.bridge_premise:
                 check(any(t.startswith(pack.ui["bridge_format"][:2]) for _, _, t, _ in OUT), f"{loc.id}: a free-text move produces a bridge")
         await say(button())
         check(sent(pack.final["text"][:20]), "regular final scene")
         check(any(("Вердикт" in t) or ("verdict" in str(t).lower()) for _, _, t, _ in OUT), "a verdict precedes the final")
-        await say("/hint"); check(sent(pack.ui["hint_free"]), "no hints in free chat")
-        await say("hello"); check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
+        await say("/hint")
+        check(sent(pack.ui["hint_free"]), "no hints in free chat")
+        await say("hello")
+        check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
         OUT.clear()
         await say("", callback="go:model:openrouter/free")
         check(any("openrouter/free" in t for _, _, t, _ in OUT), "the free screen offers the current model")
@@ -171,9 +183,12 @@ async def run_pack(pack_dir, secret_phrase):
         print(f"== {pack_dir}: secret ending and restart")
         app.store.reset()
         app.store.set_lang(OWNER, "en")   # reset() drops the file: restore the default language
-        await say("/start"); await say("Alex"); await say(pack.ui["start_button"])
+        await say("/start")
+        await say("Alex")
+        await say(pack.ui["start_button"])
         for loc in pack.locations[:-1]:
-            await say("1"); await say(button())
+            await say("1")
+            await say(button())
         await say(secret_phrase)
         check(sent(pack.secret["text"][:20]) and sent(pack.secret.get("final_prefix", "")[:6] or pack.final["text"][:10]),
               "secret scene + final")
@@ -181,7 +196,8 @@ async def run_pack(pack_dir, secret_phrase):
         check((await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state()) == Q.free.state, "free chat after the final")
 
         # "restart": FSM is empty, progress comes from the file
-        app.store.reset(); app.store.save_stage(OWNER, pack.first.id)
+        app.store.reset()
+        app.store.save_stage(OWNER, pack.first.id)
         await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).clear()
         await say("something")
         check(sent(pack.ui["resumed"]) and sent(pack.first.title), "after a restart the player returns to their location")
@@ -221,18 +237,26 @@ async def run_create():
                                                                     from_user=user, text=text, entities=ents))
             await a.dp.feed_update(a.bot, u)
 
-        await say("/create"); check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
-        await say("", callback="lang:en"); check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
-        await say("x"); check(sent("3-200 characters"), "a too short topic is rejected")
+        await say("/create")
+        check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
+        await say("", callback="lang:en")
+        check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
+        await say("x")
+        check(sent("3-200 characters"), "a too short topic is rejected")
         await say("create me a quest about a haunted lighthouse")
         check(sent("Pick a genre") and any(kb and "Horror" in kb for _, _, _, kb in OUT), "the genre is asked with buttons")
-        await say("Disco"); check(sent("Pick a genre"), "an unknown genre is re-asked")
-        await say("Horror"); check(sent("How many scenes") and any(kb and kb[0] == "2" for _, _, _, kb in OUT), "the scene count is asked with buttons")
-        await say("9"); check(sent("Choose a number"), "a wrong scene count is rejected")
+        await say("Disco")
+        check(sent("Pick a genre"), "an unknown genre is re-asked")
+        await say("Horror")
+        check(sent("How many scenes") and any(kb and kb[0] == "2" for _, _, _, kb in OUT), "the scene count is asked with buttons")
+        await say("9")
+        check(sent("Choose a number"), "a wrong scene count is rejected")
         await say("3")
         check(sent("hero's name") and any(kb == ["Alex"] for _, _, _, kb in OUT), "the hero's name is asked, the Telegram name is offered as a button")
-        await say("A<b>"); check(sent("2-30 letters"), "a hero name with markup is rejected")
-        await say("Alex"); check(sent("Genre: Horror") and sent("Scenes: 3"), "the summary shows the genre and asks for confirmation")
+        await say("A<b>")
+        check(sent("2-30 letters"), "a hero name with markup is rejected")
+        await say("Alex")
+        check(sent("Genre: Horror") and sent("Scenes: 3"), "the summary shows the genre and asks for confirmation")
         await say("Generate")
         check(sent("is ready (3 scenes)"), "the result message reports the scene count")
         check(any(isinstance(kb, list) and kb and isinstance(kb[0], tuple) and kb[0][1].startswith("pk:generated/") for _, _, _, kb in OUT), "an inline Play-now button is offered")
@@ -249,7 +273,8 @@ async def run_create():
         await say("", callback=f"pk:{pack_id}")
         title = Pack.load(folders[0]).meta["title"]
         check(app.runtime_for(OWNER).pack.meta["title"] == title and sent(app.runtime_for(OWNER).pack.ui["intro"][:6]), "pressing a quest switches only this user pack and starts it")
-        await say("", callback="pk:../../etc"); check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
+        await say("", callback="pk:../../etc")
+        check(app.runtime_for(OWNER).pack.meta["title"] == title, "a malicious callback id cannot leave the packs root")
         await say("/play", uid=888)
         check(sent("Which quest"), "an allowed user can choose their own quest")
         await say("", uid=888, callback="pk:lighthouse")
@@ -269,7 +294,9 @@ async def run_create():
         check(restarted.runtime_for(888).pack.meta["title"] == Pack.load(ROOT / "packs/lighthouse").meta["title"],
               "each user's selected pack is restored independently")
 
-        await say("/create"); await say("Another topic"); await say("/cancel")
+        await say("/create")
+        await say("Another topic")
+        await say("/cancel")
         check(sent("Cancelled"), "/cancel stops the dialog")
 
         await say("/create")
