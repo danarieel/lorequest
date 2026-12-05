@@ -1,0 +1,101 @@
+"""Synthetic security and persistence regression tests."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+import sys
+sys.path.insert(0, str(ROOT / "src"))
+
+from lorequest.config import load_settings
+from lorequest.core.llm import LLM
+from lorequest.core.pack import Pack
+from lorequest.core.store import Store, StoreError
+
+
+class SettingsSecurityTests(unittest.TestCase):
+    def test_fresh_install_defaults_to_owner_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            previous = Path.cwd()
+            try:
+                os.chdir(temporary)
+                with patch.dict(os.environ, {"TELEGRAM_TOKEN": "123456:synthetic-token"}, clear=True):
+                    settings = load_settings([])
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(settings.access, "owner")
+        self.assertEqual(settings.create, "owner")
+
+    def test_config_example_uses_restrictive_defaults(self) -> None:
+        config = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["access"], "owner")
+        self.assertEqual(config["create"], "owner")
+
+
+class StoreSecurityTests(unittest.TestCase):
+    def test_corrupt_state_is_preserved_and_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "state.json"
+            original = "{not valid json"
+            path.write_text(original, encoding="utf-8")
+            store = Store(path)
+
+            with self.assertRaises(StoreError):
+                store.load()
+
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_non_object_and_invalid_sections_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "state.json"
+            store = Store(path)
+            for payload in ('[]', '{"stages": []}', '{"names": {"7": 42}}'):
+                path.write_text(payload, encoding="utf-8")
+                with self.subTest(payload=payload), self.assertRaises(StoreError):
+                    store.load()
+
+    def test_forget_user_removes_all_user_scoped_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            store = Store(Path(temporary) / "state.json")
+            for section, setter in (
+                ("stages", store.save_stage),
+                ("packs", store.set_pack),
+                ("langs", store.set_lang),
+                ("names", store.set_name),
+            ):
+                setter(101, "private-value")
+                setter(202, "keep-value")
+
+            store.forget_user(101)
+            state = store.load()
+            for section in ("stages", "packs", "langs", "names"):
+                self.assertNotIn("101", state[section])
+                self.assertEqual(state[section]["202"], "keep-value")
+
+    def test_write_is_valid_json_and_leaves_no_temporary_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "state.json"
+            store = Store(path)
+            store.save_stage(101, "landing")
+
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["stages"]["101"], "landing")
+            self.assertEqual(list(Path(temporary).glob("*.tmp")), [])
+
+
+class LLMConfigurationTests(unittest.TestCase):
+    def test_reviewer_does_not_recursively_construct_itself(self) -> None:
+        pack = Pack.load(ROOT / "packs" / "template")
+        llm = LLM(pack, "http://localhost/v1", "writer", reviewer_model="reviewer")
+
+        self.assertEqual(llm.reviewer.model, "reviewer")
+        self.assertIs(llm.reviewer.reviewer, llm.reviewer)
+
+
+if __name__ == "__main__":
+    unittest.main()
