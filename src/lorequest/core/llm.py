@@ -173,15 +173,22 @@ class LLM:
             text = cut[: end + 1] if end > 100 else cut
         return text
 
-    def valid(self, text: str) -> bool:
+    def valid(self, text: str, required_substring: str | None = None) -> bool:
+        required = self.required if required_substring is None else required_substring.lower()
         return (
             len(text) >= 20
-            and (not self.required or self.required in text.lower())
+            and (not required or required in text.lower())
             and not (self.reject_cjk and _CJK_RE.search(text))
             and not any(p.search(text) for p in self.forbidden)
         )
 
-    async def ask(self, messages: list[dict], fallback: str, validate: bool = True) -> str:
+    async def ask(
+        self,
+        messages: list[dict],
+        fallback: str,
+        validate: bool = True,
+        required_substring: str | None = None,
+    ) -> str:
         """Up to three attempts with decreasing temperature; if validation never passes, return the fallback."""
         if not validate:
             raw = await self._call(messages, 0.7)
@@ -191,7 +198,7 @@ class LLM:
             if raw is None:
                 break  # server unavailable: retries are pointless
             text = self.clean(raw)
-            if self.valid(text):
+            if self.valid(text, required_substring):
                 return text
             log.warning("LLM reply failed validation; retrying: %s", redact_sensitive(text[:120]))
         return fallback
