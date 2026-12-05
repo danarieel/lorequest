@@ -209,7 +209,7 @@ lorequest/
 ├── docs/pack-format.md       reference for the pack.yaml format
 ├── tests/                    pack, generator, prompt, validation, middleware and end-to-end tests
 ├── tools/                    eval_models.py (compare models), make_demo_svg.py
-└── .env.example, config.example.json, requirements.txt, pyproject.toml
+└── .env.example, config.example.json, requirements*.txt, pyproject.toml
 ```
 
 Rule of thumb: **content goes in `packs/`, behaviour goes in `src/lorequest/`**. A new quest never needs engine changes.
