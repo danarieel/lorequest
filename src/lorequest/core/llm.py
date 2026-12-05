@@ -8,6 +8,7 @@ import re
 import aiohttp
 
 from .pack import Pack
+from .redaction import redact_sensitive
 
 log = logging.getLogger("lorequest.llm")
 
@@ -74,7 +75,7 @@ class LLM:
                     # Keep logs useful without persisting untrusted response content.
                     log.error("LLM HTTP request failed (status=%s)", resp.status)
         except Exception:
-            log.exception("LLM unavailable")
+            log.error("LLM unavailable (error_type=%s)", type(exc).__name__)
         return None
 
     async def _call(self, messages: list[dict], temperature: float) -> str | None:
@@ -154,5 +155,5 @@ class LLM:
             text = self.clean(raw)
             if self.valid(text):
                 return text
-            log.warning("Reply failed validation, retrying: %r", text[:120])
+            log.warning("LLM reply failed validation; retrying: %s", redact_sensitive(text[:120]))
         return fallback
