@@ -12,7 +12,6 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from lorequest.bot.access import AccessMiddleware  # noqa: E402
-from lorequest.bot.access import AccessMiddleware  # noqa: E402
 
 class FakeApp:
     def __init__(self, allowed: bool = True) -> None:
