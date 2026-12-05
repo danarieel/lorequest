@@ -187,10 +187,18 @@ class QuestApp:
 
     def kb_free(self) -> InlineKeyboardMarkup:
         """Inline buttons in free chat: change the test model, or restart the quest (no admin /start needed to exit)."""
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"🔍 Модель: {self.s.model}", callback_data=f"go:model:{self.s.model}")],
-            [InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")],
+        rows = []
+        if self.s.access == "owner":
+            rows.append([
+                InlineKeyboardButton(
+                    text=f"🔍 Модель: {self.s.model}",
+                    callback_data=f"go:model:{self.s.model}",
+                )
+            ])
+        rows.append([
+            InlineKeyboardButton(text="🔄 Начать заново / Restart", callback_data="go:restart")
         ])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
 
     # ---------- stages ----------
     async def enter_stage(self, state: FSMContext, uid: int, stage: str):
@@ -480,7 +488,9 @@ class QuestApp:
                     return
                 await self.ask_hero(cb.message.chat.id, state, own=cb.from_user.first_name or "")
             elif action.startswith("model:"):
-                # choose the model used for the story / free chat (a testing switch in the bot UI)
+                # Model selection mutates the shared LLM until user-scoped runtimes are implemented.
+                if cb.from_user.id != self.s.owner_id or self.s.access != "owner":
+                    return
                 model = action[len("model:"):]
                 if model:
                     self.s.model = model
@@ -543,7 +553,7 @@ class QuestApp:
 
     def can_switch(self, uid: int | None) -> bool:
         """Only the owner may switch the global pack until runtimes are isolated per user."""
-        return uid is not None and uid == self.s.owner_id
+        return uid is not None and uid == self.s.owner_id and self.s.access == "owner"
 
     def kb_packs(self) -> InlineKeyboardMarkup:
         current = self.registry.id_of(self.pack.root) if self.pack else None
