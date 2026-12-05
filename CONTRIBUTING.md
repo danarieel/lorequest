@@ -11,6 +11,7 @@ python tests/test_pack.py
 python tests/test_generator.py
 python tests/test_generator_prompts.py
 python tests/test_generator_validation.py
+python -m unittest discover -s tests -p "test_security.py" -v
 python -m unittest discover -s tests -p "test_bot_*.py" -v
 python tests/flow_test.py
 pip install -r requirements-dev.txt
