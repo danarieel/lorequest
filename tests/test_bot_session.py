@@ -8,7 +8,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from lorequest.bot.session import UserRuntime  # noqa: E402
-from lorequest.bot.session import UserRuntime  # noqa: E402
 
 class UserRuntimeTests(unittest.TestCase):
     def test_mutable_state_is_not_shared_between_instances(self) -> None:
