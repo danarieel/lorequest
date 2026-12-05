@@ -1,6 +1,7 @@
 """Tests for Telegram update access middleware."""
 from __future__ import annotations
 
+import asyncio
 import unittest
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -106,6 +107,52 @@ class AccessMiddlewareTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(result)
         self.assertFalse(called)
+
+
+    async def test_updates_for_same_user_are_serialized(self) -> None:
+        app = FakeApp()
+        middleware = AccessMiddleware(app)
+        first_started = asyncio.Event()
+        second_started = asyncio.Event()
+        release_first = asyncio.Event()
+
+        async def first_handler(event, data):
+            first_started.set()
+            await release_first.wait()
+
+        async def second_handler(event, data):
+            second_started.set()
+
+        first = asyncio.create_task(middleware(first_handler, make_event(uid=123), {}))
+        await first_started.wait()
+        second = asyncio.create_task(middleware(second_handler, make_event(uid=123), {}))
+        await asyncio.sleep(0)
+
+        self.assertFalse(second_started.is_set())
+        release_first.set()
+        await asyncio.gather(first, second)
+        self.assertTrue(second_started.is_set())
+
+    async def test_different_users_can_process_updates_concurrently(self) -> None:
+        app = FakeApp()
+        middleware = AccessMiddleware(app)
+        both_entered = asyncio.Event()
+        entered = 0
+
+        async def handler(event, data):
+            nonlocal entered
+            entered += 1
+            if entered == 2:
+                both_entered.set()
+            await both_entered.wait()
+
+        tasks = [
+            asyncio.create_task(middleware(handler, make_event(uid=123), {})),
+            asyncio.create_task(middleware(handler, make_event(uid=456), {})),
+        ]
+        await asyncio.wait_for(both_entered.wait(), timeout=1)
+        await asyncio.gather(*tasks)
+        self.assertEqual(entered, 2)
 
     async def test_accepts_recent_start_command(self) -> None:
         app = FakeApp()
