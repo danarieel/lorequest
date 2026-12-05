@@ -375,24 +375,12 @@ class QuestApp:
 
         @dp.message(Command("start"))
         async def start_cmd(message: types.Message, state: FSMContext):
-            await state.clear()
-            if not self.pack:
-                # No pack loaded: show main menu
-                lang = self.store.lang(message.from_user.id) or self.s.operator_language
-                await message.answer(
-                    t(lang, "menu_welcome"),
-                    reply_markup=self.kb_main_menu()
-                )
-                return
-            lang = self.store.lang(message.from_user.id)
-            if not lang:
-                await self.ask_language(message.chat.id, state)
-                return
-            # Auto-use Telegram first_name as hero name (skip manual input)
-            hero = normalize_hero(message.from_user.first_name or "traveler") or "traveler"
-            await state.update_data(hero=hero)
-            self.store.set_name(message.from_user.id, hero)
-            await self.begin(message.chat.id, state)
+            await self.start_quest_dialog(
+                message,
+                state,
+                user_id=message.from_user.id,
+                first_name=message.from_user.first_name or "",
+            )
 
         @dp.message(Q.name, F.text)
         async def hero_name(message: types.Message, state: FSMContext):
@@ -445,7 +433,12 @@ class QuestApp:
             await self.bot.answer_callback_query(cb.id)
             action = cb.data[3:]
             if action == "start":
-                await self.start_cmd(cb.message, state)
+                await self.start_quest_dialog(
+                    cb.message,
+                    state,
+                    user_id=cb.from_user.id,
+                    first_name=cb.from_user.first_name or "",
+                )
             elif action == "create":
                 await self.start_create_dialog(cb.message, state, user_id=cb.from_user.id)
             elif action == "lang":
@@ -505,6 +498,31 @@ class QuestApp:
         @dp.message(~F.text)
         async def non_text(message: types.Message):
             await message.answer(self.ui["non_text"])
+
+    async def start_quest_dialog(
+        self,
+        message: types.Message,
+        state: FSMContext,
+        user_id: int,
+        first_name: str,
+    ) -> None:
+        """Start or resume the active user's quest from a message or callback."""
+        await state.clear()
+        runtime = self.runtime_for(user_id)
+        if runtime.pack is None:
+            lang = self.store.lang(user_id) or self.s.operator_language
+            await message.answer(
+                t(lang, "menu_welcome"),
+                reply_markup=self.kb_main_menu(),
+            )
+            return
+        if not self.store.lang(user_id):
+            await self.ask_language(message.chat.id, state)
+            return
+        hero = normalize_hero(first_name or "traveler") or "traveler"
+        await state.update_data(hero=hero)
+        self.store.set_name(user_id, hero)
+        await self.begin(message.chat.id, state)
 
     async def start_create_dialog(
         self,
