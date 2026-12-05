@@ -65,7 +65,7 @@ def make_app(pack_dir, tmp, access="owner", allowed=frozenset(), registry=None, 
                  operator_language="en", pack_dir=ROOT / pack_dir, data_dir=Path(tmp), create=create)
     llm = LLM(pack, s.base_url, s.model, s.api_key)
 
-    async def fake_ask(messages, fallback, validate=True, required_substring=None):
+    async def fake_ask(messages, fallback, validate=True, required=None):
         return f"Reply, {pack.validation.get('required_substring') or 'ok'}. Fake model answer."
 
     async def fake_chat_text(system, messages, think=True, temperature=0.7, num_predict=6000, timeout=900):
@@ -148,9 +148,9 @@ async def run_pack(pack_dir, secret_phrase):
         before_name_change = await state.get_data()
         await say("✏️ Сменить имя / Change name")
         check(await state.get_state() == Q.name.state, "change-name menu button works during the story")
-        await say("A<b>")
+        await say("▶️ Играть / Play")
         check(sent("2-30") and await state.get_state() == Q.name.state,
-              "an invalid hero name is rejected without leaving name input")
+              "menu text is treated as invalid name input, not a menu action")
         await say("O'Брайен")
         after_name_change = await state.get_data()
         check(
@@ -182,6 +182,9 @@ async def run_pack(pack_dir, secret_phrase):
         check(sent(pack.ui["hint_free"]), "no hints in free chat")
         await say("hello")
         check(OUT and OUT[-1][1] == "SendMessage", "free chat replies")
+        await say("▶️ Играть / Play")
+        check(sent("Which quest") and await app.dp.fsm.resolve_context(app.bot, OWNER, OWNER).get_state() == Q.free.state,
+              "the play menu button works in free chat without changing the state")
         OUT.clear()
         await say("", callback="go:model")
         check(any("fake" in t for _, _, t, _ in OUT), "the owner model button reports the current model")
@@ -265,9 +268,22 @@ async def run_create():
         restricted, _ = make_app("packs/template", tmp, access="anyone", create="owner")
         await say("", uid=888, application=restricted, callback="go:create")
         check(sent("not available"), "go:create checks cb.from_user and denies a non-owner")
+        await say("", uid=888, application=restricted, callback="go:lang")
+        await say("", uid=888, application=restricted, callback="lang:ru")
+        check(restricted.store.lang(888) == "ru", "go:lang and language selection use cb.from_user")
+        await say("", uid=888, application=restricted, callback="go:start")
+        check(restricted.store.name(888) == "Alex", "go:start uses cb.from_user instead of the bot message sender")
 
+        await say("▶️ Играть / Play")
+        check(sent("Which quest"), "the play menu button works with no FSM state")
         await say("/create")
         check(sent("Choose the story language") and sent("language"), "/create asks for the story language first")
+        create_fsm = app.dp.fsm.resolve_context(app.bot, OWNER, OWNER)
+        await say("▶️ Играть / Play")
+        check(await create_fsm.get_state() == Create.lang.state and not sent("Which quest"),
+              "menu buttons do not intercept text while the create dialog is active")
+        await say("/cancel")
+        await say("/create")
         await say("", callback="lang:en")
         check(sent("What should the quest be about") and sent("Example"), "language chosen, now asks for the topic")
         await say("x")
