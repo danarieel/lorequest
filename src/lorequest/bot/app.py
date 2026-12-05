@@ -379,14 +379,15 @@ class QuestApp:
         async def start_handler(message: types.Message, state: FSMContext):
             await self.start_cmd(message, state, user=message.from_user)
 
-        @dp.message(Q.name, F.text)
+        @dp.message(Q.name)
         async def hero_name(message: types.Message, state: FSMContext):
             """The player names the hero; the narrator addresses the player by this name from now on."""
-            if message.text.startswith("/"):  # commands inside the quest are not player input
+            lang = self.s.operator_language
+            raw_name = message.text or ""
+            if raw_name.startswith("/"):  # commands inside the quest are not player input
                 await message.answer(self.ui["unknown_command"])
                 return
-            lang = self.s.operator_language
-            hero = normalize_hero(message.text)
+            hero = normalize_hero(raw_name)
             if not hero:
                 await message.answer(t(lang, "bad_name"))
                 return
