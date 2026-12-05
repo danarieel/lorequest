@@ -1,6 +1,7 @@
 """Per-user mutable quest state and runtime lifecycle."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 
 from ..config import Settings
@@ -51,13 +52,22 @@ class RuntimeRegistry:
             selected_model = self.store.model_of(user_id)
             pack = selected_pack or base.pack
             model = selected_model or base.llm.model
-            cloned_llm = LLM(
-                pack,
-                self.settings.base_url,
-                model,
-                self.settings.api_key,
-                self.settings.review_model,
-            )
+            if selected_pack is not None:
+                cloned_llm = LLM(
+                    pack,
+                    self.settings.base_url,
+                    model,
+                    self.settings.api_key,
+                    self.settings.review_model,
+                )
+            else:
+                cloned_llm = copy.copy(base.llm)
+                if base.llm.reviewer is base.llm:
+                    cloned_llm.reviewer = cloned_llm
+                else:
+                    cloned_llm.reviewer = copy.copy(base.llm.reviewer)
+                    cloned_llm.reviewer.reviewer = cloned_llm.reviewer
+                cloned_llm.model = model
             self._runtimes[user_id] = UserRuntime(pack, cloned_llm)
         return self._runtimes[user_id]
 
