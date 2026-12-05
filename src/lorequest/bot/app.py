@@ -82,7 +82,7 @@ class QuestApp:
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
         self.history: dict[int, list[dict]] = {}
-        self.used_facts: list[str] = []
+        self.used_facts: dict[int, list[str]] = {}
         self._gen_lock = asyncio.Lock()   # one generation at a time: it keeps the GPU busy for minutes
         self._cancel: set[int] = set()    # chats whose running generation was cancelled
         self._bag: list[str] = []
@@ -206,6 +206,7 @@ class QuestApp:
     async def begin(self, chat_id: int, state: FSMContext, hero: str | None = None):
         """Start a fresh story: intro text + the start button. `hero` is the name the narrator will address."""
         self.history.pop(chat_id, None)
+        self.used_facts.pop(chat_id, None)
         if hero is None:
             hero = (await state.get_data()).get("hero") or self.store.name(chat_id) or "traveler"
         await self.enter_stage(state, chat_id, self.pack.first.id)
@@ -338,7 +339,7 @@ class QuestApp:
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback, required_substring=hero)
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
-        fact = pack.find_fact(choice, self.used_facts)
+        fact = pack.find_fact(choice, self.used_facts.setdefault(chat_id, []))
         if fact:
             text += "\n\n" + self.ui["fact_footnote"].format(fact=html.escape(fact))
         await message.answer(text)
