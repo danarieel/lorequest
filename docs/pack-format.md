@@ -29,7 +29,8 @@ a critical review of the whole quest -> rewrite of the flagged scenes. A generat
 add `image:` files (`image_prompt` holds a prompt for an image generator). Details: `src/lorequest/core/generator.py`.
 
 `/play` lists every pack under `packs/` (including `packs/generated/`) and makes the chosen one the active quest of the bot
-(the same button appears after `/create` finishes). It switches the quest for everyone; a pack per user is on the roadmap.
+(the same button appears after `/create` finishes). This is a process-wide switch, so only the owner may select a pack; other users
+cannot change the active quest for everyone. Per-user pack selection requires isolated runtime contexts and remains on the roadmap.
 
 ## How a turn works
 
