@@ -80,6 +80,12 @@ async def run_pack(pack_dir, secret_phrase):
     print(f"\n== {pack_dir}: normal mode (/start starts the quest)")
     with tempfile.TemporaryDirectory() as tmp:
         app, pack = make_app(pack_dir, tmp)
+        app.used_facts[OWNER] = ["owner-only-fact"]
+        app.next_phrase(OWNER)
+        app.next_phrase(222)
+        check(app._bag[OWNER] is not app._bag[222], "continuation phrase bags are isolated per chat")
+        check(app.used_facts[OWNER] == ["owner-only-fact"] and 222 not in app.used_facts,
+              "verified-fact rotation is isolated per chat")
         n = 0
 
         async def say(text, uid=OWNER, age=0, callback=None):
