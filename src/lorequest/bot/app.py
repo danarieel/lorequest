@@ -82,11 +82,11 @@ class QuestApp:
         self.bot = bot or Bot(token=settings.token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
         self.history: dict[int, list[dict]] = {}
-        self.used_facts: list[str] = []
+        self.used_facts: dict[int, list[str]] = {}
         self._gen_lock = asyncio.Lock()   # one generation at a time: it keeps the GPU busy for minutes
         self._cancel: set[int] = set()    # chats whose running generation was cancelled
-        self._bag: list[str] = []
-        self._last_phrase: str | None = None
+        self._bag: dict[int, list[str]] = {}
+        self._last_phrase: dict[int, str] = {}
         self.registry = registry or PackRegistry(settings.pack_dir.parent)   # where /play looks for packs
         self.dp.message.outer_middleware(AccessMiddleware(self))
         self.dp.callback_query.outer_middleware(AccessMiddleware(self))
@@ -106,7 +106,8 @@ class QuestApp:
         self.pack, self.ui = pack, pack.ui
         self.llm = LLM(pack, self.s.base_url, self.s.model, self.s.api_key, self.s.review_model)
         self._bag.clear()
-        self._last_phrase = None
+        self._last_phrase.clear()
+        self.used_facts.clear()
 
 
     # ---------- keyboards ----------
@@ -119,18 +120,21 @@ class QuestApp:
         return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.ui["start_button"])]],
                                    resize_keyboard=True, one_time_keyboard=True)
 
-    def next_phrase(self) -> str:
-        """A shuffled bag of phrases: each is used once per round and never twice in a row across rounds."""
-        if not self._bag:
-            self._bag = list(self.ui["next_phrases"])
-            random.shuffle(self._bag)
-            if len(self._bag) > 1 and self._bag[-1] == self._last_phrase:
-                self._bag[0], self._bag[-1] = self._bag[-1], self._bag[0]
-        self._last_phrase = self._bag.pop()
-        return self._last_phrase
+    def next_phrase(self, chat_id: int) -> str:
+        """Return a shuffled continuation phrase without sharing state across chats."""
+        bag = self._bag.setdefault(chat_id, [])
+        if not bag:
+            bag.extend(self.ui["next_phrases"])
+            random.shuffle(bag)
+            previous = self._last_phrase.get(chat_id)
+            if len(bag) > 1 and bag[-1] == previous:
+                bag[0], bag[-1] = bag[-1], bag[0]
+        phrase = bag.pop()
+        self._last_phrase[chat_id] = phrase
+        return phrase
 
-    def kb_next(self) -> ReplyKeyboardMarkup:
-        return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.next_phrase())]], resize_keyboard=True,
+    def kb_next(self, chat_id: int) -> ReplyKeyboardMarkup:
+        return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=self.next_phrase(chat_id))]], resize_keyboard=True,
                                    one_time_keyboard=True, input_field_placeholder=self.ui["confirm_placeholder"])
 
     def kb_lang(self) -> InlineKeyboardMarkup:
@@ -318,7 +322,7 @@ class QuestApp:
             await message.answer(self.ui["press_start"], reply_markup=self.kb_start())
             return
         if data.get("next_action"):  # waiting for the "continue" button: no further moves accepted
-            await message.answer(self.ui["waiting_confirm"], reply_markup=self.kb_next())
+            await message.answer(self.ui["waiting_confirm"], reply_markup=self.kb_next(message.chat.id))
             return
 
         custom_mode = data.get("custom", False)
@@ -338,7 +342,7 @@ class QuestApp:
         async with ChatActionSender.typing(bot=self.bot, chat_id=chat_id):
             ai = await self.llm.ask([{"role": "user", "content": prompt}], fallback=loc.fallback, required_substring=hero.lower())
         text = self.ui["comment_format"].format(speaker=pack.persona["speaker_label"], text=html.escape(ai))
-        fact = pack.find_fact(choice, self.used_facts)
+        fact = pack.find_fact(choice, self.used_facts.setdefault(chat_id, []))
         if fact:
             text += "\n\n" + self.ui["fact_footnote"].format(fact=html.escape(fact))
         await message.answer(text)
