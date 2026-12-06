@@ -6,8 +6,6 @@
 
 Telegram text-quest engine with a local LLM.
 
-[English](#english) | [Русский](#русский)
-
 <p align="center"><img src="docs/demo.svg" alt="Sample session / Пример сессии" width="640"></p>
 <p align="center"><sub>Illustrative session / Иллюстрация: authored text comes from <code>packs/lighthouse</code>; lines marked ✦ are model output and vary. Rebuild: <code>python tools/make_demo_svg.py</code></sub></p>
 
