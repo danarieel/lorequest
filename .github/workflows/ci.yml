@@ -2,9 +2,9 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, agents/work]
   pull_request:
-    branches: [main]
+    branches: [main, agents/work]
 
 permissions:
   contents: read
